@@ -121,6 +121,7 @@ function Login() {
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   value={formData.password}
                   onChange={(e) => {
                     setFormData((p) => ({ ...p, password: e.target.value }));

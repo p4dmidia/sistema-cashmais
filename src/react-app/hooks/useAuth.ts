@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '@/react-app/lib/authFetch';
-import { useNavigate } from 'react-router';
 
 export interface AuthUser {
   id: number;
   email?: string;
   full_name?: string;
   avatar_url?: string;
+  cpf?: string;
+  phone?: string;
+  referral_code?: string;
   profile?: {
     role: string;
   };
@@ -15,7 +17,6 @@ export interface AuthUser {
 export function useAuth() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
 
   useEffect(() => {
     checkAuth();
@@ -23,63 +24,52 @@ export function useAuth() {
 
   const checkAuth = async () => {
     try {
-      // Tentar Admin
+      // Limpa tokens legados obsoletos do CashMais (Empresa / Caixa não existem no Organo Conecta)
+      if (localStorage.getItem('company_token')) localStorage.removeItem('company_token');
+      if (localStorage.getItem('cashier_token')) localStorage.removeItem('cashier_token');
+
+      const isAdminRoute = window.location.pathname.startsWith('/admin');
       const adminToken = localStorage.getItem('admin_token');
-      if (adminToken) {
+      const affToken = localStorage.getItem('affiliate_token');
+
+      // Em rotas /admin verifica admin primeiro; nas demais verifica participante primeiro
+      if (isAdminRoute && adminToken) {
         const response = await authenticatedFetch('/api/admin/me');
         if (response.ok) {
           const data = await response.json();
-          setUser({
-            ...data.admin,
-            profile: { role: 'admin' }
-          });
+          setUser({ ...data.admin, profile: { role: 'admin' } });
           setLoading(false);
           return;
         }
+        if (response.status === 401) {
+          localStorage.removeItem('admin_token');
+        }
       }
 
-      // Tentar Afiliado
-      const affToken = localStorage.getItem('affiliate_token');
       if (affToken) {
         const response = await authenticatedFetch('/api/affiliate/me');
         if (response.ok) {
           const data = await response.json();
-          setUser({
-            ...data,
-            profile: { role: 'affiliate' }
-          });
+          setUser({ ...data, profile: { role: 'affiliate' } });
           setLoading(false);
           return;
         }
-      }
-
-      // Tentar Empresa
-      const companyToken = localStorage.getItem('company_token');
-      if (companyToken) {
-        const response = await authenticatedFetch('/api/empresa/me');
-        if (response.ok) {
-          const data = await response.json();
-          setUser({
-            ...data.company || data,
-            profile: { role: 'company' }
-          });
-          setLoading(false);
-          return;
+        if (response.status === 401) {
+          localStorage.removeItem('affiliate_token');
+          localStorage.removeItem('affiliate_user');
         }
       }
 
-      // Tentar Caixa
-      const cashierToken = localStorage.getItem('cashier_token');
-      if (cashierToken) {
-        const response = await authenticatedFetch('/api/caixa/me');
+      if (!isAdminRoute && adminToken) {
+        const response = await authenticatedFetch('/api/admin/me');
         if (response.ok) {
           const data = await response.json();
-          setUser({
-            ...data.cashier,
-            profile: { role: 'cashier' }
-          });
+          setUser({ ...data.admin, profile: { role: 'admin' } });
           setLoading(false);
           return;
+        }
+        if (response.status === 401) {
+          localStorage.removeItem('admin_token');
         }
       }
 
@@ -95,27 +85,22 @@ export function useAuth() {
   const logout = async () => {
     const role = user?.profile?.role;
     try {
-      let endpoint = '/api/affiliate/logout';
-      if (role === 'admin') endpoint = '/api/admin/logout';
-      if (role === 'company') endpoint = '/api/empresa/logout';
-      if (role === 'cashier') endpoint = '/api/caixa/logout';
-      
+      const endpoint = role === 'admin' ? '/api/admin/logout' : '/api/affiliate/logout';
       await authenticatedFetch(endpoint, { method: 'POST' });
     } catch {}
-    localStorage.clear();
+    localStorage.removeItem('affiliate_token');
+    localStorage.removeItem('affiliate_user');
+    localStorage.removeItem('admin_token');
+    localStorage.removeItem('company_token');
+    localStorage.removeItem('cashier_token');
     setUser(null);
-    
-    if (role === 'company' || role === 'cashier') {
-      window.location.href = '/empresa/login';
-    } else {
-      window.location.href = '/login';
-    }
+
+    window.location.href = role === 'admin' ? '/admin/login' : '/login';
   };
 
   return { user, loading, logout, checkAuth };
 }
 
-// Mantendo as outras funções para compatibilidade se necessário
 export function useAffiliateAuth() {
   return useAuth();
 }
@@ -125,44 +110,39 @@ export function useCompanyAuth() {
 }
 
 export function setupAuthInterceptor() {
+  if ((window as any).__organoFetchPatched) return;
+  (window as any).__organoFetchPatched = true;
+
   const originalFetch = window.fetch;
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : (input instanceof URL ? input.toString() : (input as Request).url);
-    
-    // Only intercept /api/ calls that don't already have auth headers
-    if (url.includes('/api/')) {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : (input as Request).url;
+
+    if (url.includes('/api/') && !url.includes('/api/organo/')) {
       const headers = new Headers(init?.headers || {});
-      
-      // If headers already exist, don't overwrite them
+
       if (!headers.has('Authorization') && !headers.has('x-session-token')) {
         const affiliateToken = localStorage.getItem('affiliate_token');
-        const companyToken = localStorage.getItem('company_token');
         const adminToken = localStorage.getItem('admin_token');
-        const cashierToken = localStorage.getItem('cashier_token');
-        
-        let token = null;
-        
-        // Route-aware token selection
+
+        let token: string | null = null;
         if (url.includes('/api/admin')) {
           token = adminToken;
-        } else if (url.includes('/api/empresa')) {
-          token = companyToken;
-        } else if (url.includes('/api/caixa')) {
-          token = cashierToken;
         } else if (url.includes('/api/affiliate')) {
           token = affiliateToken;
+        } else {
+          token = affiliateToken || adminToken;
         }
-        
-        // Fallback to any token if no specific route match (for general /api/ calls)
-        if (!token) {
-          token = affiliateToken || companyToken || adminToken || cashierToken;
-        }
-          
+
         if (token) {
           headers.set('Authorization', `Bearer ${token}`);
           headers.set('x-session-token', token);
         }
-        
+
         return originalFetch(input, { ...(init || {}), headers });
       }
     }
