@@ -195,7 +195,9 @@ export default function Register() {
 
     setSubmitting(true);
     try {
-      const passwordHash = await bcrypt.hash(password, 10);
+      const rawHash = await bcrypt.hash(password, 10);
+      // PostgreSQL pgcrypto crypt() exige prefixo $2a$ (compatível 100% com $2b$)
+      const passwordHash = rawHash.replace(/^\$2b\$/, '$2a$');
 
       const { data, error } = await supabase.rpc('organo_register_participant', {
         p_full_name: fullName.trim(),
