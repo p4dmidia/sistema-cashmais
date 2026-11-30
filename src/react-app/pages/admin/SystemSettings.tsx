@@ -904,19 +904,11 @@ function SystemSettingsContent() {
                     </span>
                   </label>
 
-                  <label className="flex items-start gap-3 text-xs cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={settings.referral_withdrawal_daily}
-                      onChange={(e) =>
-                        updateSetting('referral_withdrawal_daily', e.target.checked)
-                      }
-                      className="mt-0.5 accent-[#1F361D]"
-                    />
-                    <span>
-                      <strong>Saque diário liberado para comissão de indicação:</strong> permite solicitar saque do saldo de indicações todos os dias (desmarque para restringir também à janela mensal dos dias {settings.monthly_withdrawal_day_start} a {settings.monthly_withdrawal_day_end}).
-                    </span>
-                  </label>
+                  <div className="p-3 bg-[#FAF9F6] border border-[#E5E5E5] text-xs text-[#4A4A4A]">
+                    <strong>Regra de pagamento de saques:</strong> os afiliados podem solicitar o saque a qualquer momento a partir do saldo disponível (Indicação ou Mensal Liberado), e os pagamentos são processados entre os dias{' '}
+                    <strong>{settings.monthly_withdrawal_day_start}</strong> e{' '}
+                    <strong>{settings.monthly_withdrawal_day_end}</strong> de cada mês (configurável na aba <em>Ativação, Pontos &amp; Saques</em>).
+                  </div>
                 </div>
               </div>
             )}
@@ -1050,7 +1042,7 @@ function SystemSettingsContent() {
 
                   <div>
                     <label className="block text-xs font-medium text-[#1A1A1A] mb-1.5">
-                      Solicitação de Saque Mensal — Dia Inicial
+                      Pagamento de Saques — Dia Inicial
                     </label>
                     <input
                       type="number"
@@ -1070,7 +1062,7 @@ function SystemSettingsContent() {
 
                   <div>
                     <label className="block text-xs font-medium text-[#1A1A1A] mb-1.5">
-                      Solicitação de Saque Mensal — Dia Final
+                      Pagamento de Saques — Dia Final
                     </label>
                     <input
                       type="number"

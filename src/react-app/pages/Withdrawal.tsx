@@ -71,7 +71,9 @@ export default function Withdrawal() {
         amount: val,
         pixKey: pixKey.trim(),
       });
-      toast.success('Solicitação de saque enviada com sucesso!');
+      toast.success(
+        `Solicitação de saque enviada! Os pagamentos são feitos entre os dias ${dash?.rules.monthly_withdrawal_day_start ?? 5} e ${dash?.rules.monthly_withdrawal_day_end ?? 10} de cada mês.`
+      );
       setAmount('');
       await loadAll();
     } catch (err: any) {
@@ -107,7 +109,7 @@ export default function Withdrawal() {
           </p>
           <h1 className="text-2xl font-medium text-[#1A1A1A] mt-1">Solicitar Saque via PIX</h1>
           <p className="text-xs text-[#767676] mt-1">
-            Escolha de qual carteira deseja sacar. Comissões de indicação ficam disponíveis diariamente; ganhos mensais são liberados entre os dias {dash.rules.monthly_withdrawal_day_start} e {dash.rules.monthly_withdrawal_day_end}.
+            Você pode solicitar o saque a qualquer momento utilizando seu saldo disponível. Os pagamentos via PIX são realizados entre os dias {dash.rules.monthly_withdrawal_day_start} e {dash.rules.monthly_withdrawal_day_end} de cada mês.
           </p>
         </div>
 
@@ -123,10 +125,12 @@ export default function Withdrawal() {
             }`}
           >
             <p className="text-[11px] uppercase tracking-wider opacity-75">
-              Indicação (Saque Diário)
+              Indicação Disponível
             </p>
             <p className="text-2xl font-semibold mt-1">{formatBRL(dash.wallet.referral_available)}</p>
-            <p className="text-[11px] opacity-75 mt-1">Não depende de ativação mensal</p>
+            <p className="text-[11px] opacity-75 mt-1">
+              Pagamentos dias {dash.rules.monthly_withdrawal_day_start} a {dash.rules.monthly_withdrawal_day_end} • Não depende de ativação
+            </p>
           </button>
 
           <button
@@ -139,10 +143,12 @@ export default function Withdrawal() {
             }`}
           >
             <p className="text-[11px] uppercase tracking-wider opacity-75">
-              Mensal Liberado (Dias {dash.rules.monthly_withdrawal_day_start}–{dash.rules.monthly_withdrawal_day_end})
+              Mensal Liberado
             </p>
             <p className="text-2xl font-semibold mt-1">{formatBRL(dash.wallet.monthly_available)}</p>
-            <p className="text-[11px] opacity-75 mt-1">Rede 10 níveis + Compra própria</p>
+            <p className="text-[11px] opacity-75 mt-1">
+              Pagamentos dias {dash.rules.monthly_withdrawal_day_start} a {dash.rules.monthly_withdrawal_day_end} • Rede + Compra própria
+            </p>
           </button>
 
           <div className="bg-white border border-[#E5E5E5] p-5">

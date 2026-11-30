@@ -67,7 +67,7 @@ function WithdrawalsManagementContent() {
             </p>
             <h1 className="text-2xl font-semibold text-[#1A1A1A] mt-1">Gestão de Saques PIX</h1>
             <p className="text-sm text-[#767676] mt-1">
-              Aprove, registre pagamentos ou rejeite solicitações de saque (Indicação diária e Ganhos mensais 05–10).
+              Aprove, registre pagamentos ou rejeite solicitações de saque (solicitação livre; pagamentos realizados entre os dias 05 e 10 de cada mês).
             </p>
           </div>
           <div className="flex items-center gap-2.5">

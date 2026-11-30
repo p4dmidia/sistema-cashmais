@@ -141,7 +141,9 @@ export default function Dashboard() {
               <Wallet className="w-4 h-4" />
             </div>
             <p className="text-2xl font-semibold mt-2">{formatBRL(wallet.referral_available)}</p>
-            <p className="text-[11px] text-white/75 mt-1">Saque liberado todos os dias</p>
+            <p className="text-[11px] text-white/75 mt-1">
+              Pagamentos dias {data.rules.monthly_withdrawal_day_start} a {data.rules.monthly_withdrawal_day_end}
+            </p>
           </div>
 
           <div className="bg-white border border-[#E5E5E5] p-5">
@@ -150,7 +152,7 @@ export default function Dashboard() {
               {formatBRL(wallet.monthly_available)}
             </p>
             <p className="text-[11px] text-[#767676] mt-1">
-              Saque dias {data.rules.monthly_withdrawal_day_start} a {data.rules.monthly_withdrawal_day_end}
+              Pagamentos dias {data.rules.monthly_withdrawal_day_start} a {data.rules.monthly_withdrawal_day_end}
             </p>
           </div>
 
