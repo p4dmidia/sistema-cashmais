@@ -147,7 +147,7 @@ export default function Withdrawal() {
             </p>
             <p className="text-2xl font-semibold mt-1">{formatBRL(dash.wallet.monthly_available)}</p>
             <p className="text-[11px] opacity-75 mt-1">
-              Pagamentos dias {dash.rules.monthly_withdrawal_day_start} a {dash.rules.monthly_withdrawal_day_end} • Rede + Compra própria
+              Pagamentos dias {dash.rules.monthly_withdrawal_day_start} a {dash.rules.monthly_withdrawal_day_end} • Rede + Comissões
             </p>
           </button>
 

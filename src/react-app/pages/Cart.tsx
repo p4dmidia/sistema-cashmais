@@ -9,23 +9,17 @@ import {
   setOrganoCartItemQuantity,
 } from '@/react-app/lib/organoCart';
 import { formatBRL } from '@/react-app/lib/organoCatalog';
-import { fetchOrganoMlmConfig, type OrganoMlmSettings } from '@/react-app/lib/organoRules';
 
 export default function Cart() {
   const navigate = useNavigate();
   const [cart, setCart] = useState<OrganoCart | null>(null);
-  const [mlmSettings, setMlmSettings] = useState<OrganoMlmSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
 
   useEffect(() => {
-    Promise.all([
-      fetchOrganoCart(),
-      fetchOrganoMlmConfig().catch(() => null),
-    ])
-      .then(([c, cfg]) => {
+    fetchOrganoCart()
+      .then((c) => {
         setCart(c);
-        if (cfg) setMlmSettings(cfg.settings);
       })
       .catch((err) => toast.error(err?.message || 'Erro ao carregar carrinho.'))
       .finally(() => setLoading(false));
@@ -46,10 +40,6 @@ export default function Cart() {
   const totalUnitsEligible = (cart?.items || [])
     .filter((i) => i.commission_enabled)
     .reduce((s, i) => s + i.quantity, 0);
-  const estimatedSelfBonus =
-    cart?.is_member_pricing && mlmSettings
-      ? totalUnitsEligible * mlmSettings.self_purchase_bonus_value
-      : 0;
 
   return (
     <StoreLayout>
@@ -168,11 +158,11 @@ export default function Cart() {
                 </div>
               </div>
 
-              {cart.is_member_pricing && estimatedSelfBonus > 0 && (
+              {cart.is_member_pricing && totalUnitsEligible > 0 && (
                 <div className="p-3 bg-white border border-[#1F361D]/20 text-[11px] text-[#1F361D] flex items-start gap-2">
                   <Sparkles className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>
-                    Esta compra gera <strong>{formatBRL(estimatedSelfBonus)}</strong> de benefício próprio (Nível 0) e ativa sua participação mensal.
+                    Preço exclusivo de participante aplicado — esta compra ativa sua participação mensal na Organo Conecta.
                   </span>
                 </div>
               )}

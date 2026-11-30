@@ -59,7 +59,7 @@ export default function Career() {
                 Graduação — 7 Estrelas
               </h1>
               <p className="text-xs text-[#767676] mt-1">
-                Cada R$ 1,00 recebido em benefício próprio ou comissão de rede gera 1 ponto acumulativo vitalício (nunca zera!).
+                Cada R$ 1,00 recebido em comissão de rede gera 1 ponto acumulativo vitalício (nunca zera!).
               </p>
             </div>
             <div className="bg-[#1F361D] text-white px-5 py-3.5 text-center shrink-0">

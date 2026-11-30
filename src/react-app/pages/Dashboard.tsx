@@ -57,7 +57,7 @@ export default function Dashboard() {
 
   const handleShareWhatsApp = () => {
     if (!referralLink) return;
-    const msg = `Conheça a Organo Conecta! Produtos naturais do Grupo Organo com benefícios em compras próprias, comissões em até 10 níveis e plano de carreira 7 Estrelas.\n\nCadastre-se pelo meu link:\n${referralLink}`;
+    const msg = `Conheça a Organo Conecta! Produtos naturais do Grupo Organo com comissões em até 10 níveis e plano de carreira 7 Estrelas.\n\nCadastre-se pelo meu link:\n${referralLink}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
@@ -164,7 +164,7 @@ export default function Dashboard() {
             <p className="text-2xl font-semibold text-[#1A1A1A] mt-2">
               {formatBRL(wallet.blocked_balance)}
             </p>
-            <p className="text-[11px] text-[#767676] mt-1">Rede + compra própria do mês</p>
+            <p className="text-[11px] text-[#767676] mt-1">Rede + Comissões</p>
           </div>
 
           <div className="bg-white border border-[#E5E5E5] p-5">

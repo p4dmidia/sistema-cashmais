@@ -13,7 +13,7 @@ import { formatBRL } from '@/react-app/lib/organoCatalog';
 const ENTRY_LABELS: Record<string, string> = {
   referral_bonus: 'Comissão de Indicação',
   network_commission: 'Comissão da Rede',
-  self_purchase_bonus: 'Benefício Compra Própria (Nível 0)',
+  self_purchase_bonus: 'Bônus',
   career_product_bonus: 'Bônus Plano de Carreira',
   withdrawal: 'Saque',
   withdrawal_refund: 'Estorno de Saque',
@@ -57,9 +57,8 @@ export default function Extract() {
 
   const filters = [
     { id: 'all', label: 'Todas' },
-    { id: 'referral_bonus', label: 'Indicações (R$ 80)' },
+    { id: 'referral_bonus', label: 'Indicações' },
     { id: 'network_commission', label: 'Rede (10 Níveis)' },
-    { id: 'self_purchase_bonus', label: 'Compra Própria (Nível 0)' },
     { id: 'career_product_bonus', label: 'Bônus Carreira' },
   ];
 
@@ -116,7 +115,7 @@ export default function Extract() {
               <Receipt className="w-10 h-10 text-[#BDBDBD] mx-auto" />
               <p className="text-sm font-medium text-[#1A1A1A]">Nenhuma movimentação encontrada</p>
               <p className="text-xs text-[#767676]">
-                Suas comissões de indicação, compras próprias e ganhos de rede aparecerão aqui.
+                Suas comissões de indicação e ganhos de rede aparecerão aqui.
               </p>
             </div>
           ) : (

@@ -19,7 +19,6 @@ import {
   formatBRL,
   getDiscountPercentage,
 } from '@/react-app/lib/organoCatalog';
-import { fetchOrganoMlmConfig, type OrganoMlmSettings } from '@/react-app/lib/organoRules';
 import { addToOrganoCart } from '@/react-app/lib/organoCart';
 
 interface ShippingOption {
@@ -41,7 +40,6 @@ export default function ProductDetail() {
 
   const [product, setProduct] = useState<OrganoProduct | null>(null);
   const [related, setRelated] = useState<OrganoProduct[]>([]);
-  const [mlmSettings, setMlmSettings] = useState<OrganoMlmSettings | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [activeImage, setActiveImage] = useState<string>('');
@@ -63,16 +61,14 @@ export default function ProductDetail() {
     Promise.all([
       fetchProductBySlug(slug),
       fetchPublicProducts({ limit: 5 }),
-      fetchOrganoMlmConfig().catch(() => null),
     ])
-      .then(([prod, allProds, cfg]) => {
+      .then(([prod, allProds]) => {
         if (!active) return;
         setProduct(prod);
         if (prod) {
           setActiveImage(prod.main_image_url || prod.gallery_urls[0] || '');
           setRelated(allProds.filter((p) => p.id !== prod.id).slice(0, 4));
         }
-        if (cfg) setMlmSettings(cfg.settings);
       })
       .catch((err) => console.error('[ProductDetail] Erro:', err))
       .finally(() => {
@@ -176,8 +172,6 @@ export default function ProductDetail() {
     ? getDiscountPercentage(product.retail_price, product.compare_at_price)
     : null;
   const installmentVal = unitPrice / Math.max(1, product.installments_count);
-  const selfBonus = mlmSettings ? mlmSettings.self_purchase_bonus_value : 6;
-  const pointsPerReal = mlmSettings ? mlmSettings.points_per_real : 1;
 
   return (
     <StoreLayout>
@@ -265,9 +259,7 @@ export default function ProductDetail() {
                       Preço Participante Organo Conecta
                     </p>
                     <p className="text-[#4A4A4A] mt-0.5">
-                      Esta compra gera{' '}
-                      <strong>{formatBRL(selfBonus * quantity)}</strong> de benefício próprio (Nível 0) e{' '}
-                      <strong>{(selfBonus * quantity * pointsPerReal).toFixed(0)} pontos</strong> no seu plano de carreira.
+                      Você está comprando com valor exclusivo de participante — válido para sua ativação mensal.
                     </p>
                   </div>
                 </div>

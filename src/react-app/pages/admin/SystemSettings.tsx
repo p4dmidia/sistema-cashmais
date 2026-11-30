@@ -213,21 +213,6 @@ function SystemSettingsContent() {
     [activeLevels]
   );
 
-  const totalDistributedPerUnit = useMemo(
-    () => Number(settings.self_purchase_bonus_value || 0) + totalLevelsAmount,
-    [settings.self_purchase_bonus_value, totalLevelsAmount]
-  );
-
-  const effectiveProductCost = useMemo(
-    () =>
-      Math.max(
-        0,
-        Number(settings.default_member_product_price || 0) -
-          Number(settings.self_purchase_bonus_value || 0)
-      ),
-    [settings.default_member_product_price, settings.self_purchase_bonus_value]
-  );
-
   const referralBonusBRL = useMemo(
     () => calculateReferralBonus(settings),
     [settings]
@@ -392,23 +377,14 @@ function SystemSettingsContent() {
             {activeTab === 'matrix' && (
               <div className="space-y-6">
                 {/* Resumo ao vivo por produto */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="bg-white border border-[#E5E5E5] p-4">
                     <p className="text-[11px] uppercase tracking-wider text-[#767676]">Preço Participante</p>
                     <p className="text-xl font-semibold text-[#1A1A1A] mt-1">
                       {formatBRL(settings.default_member_product_price)}
                     </p>
                     <p className="text-[11px] text-[#767676] mt-0.5">
-                      Custo efetivo: {formatBRL(effectiveProductCost)}
-                    </p>
-                  </div>
-                  <div className="bg-white border border-[#E5E5E5] p-4">
-                    <p className="text-[11px] uppercase tracking-wider text-[#767676]">Nível 0 (Comprador)</p>
-                    <p className="text-xl font-semibold text-[#1F361D] mt-1">
-                      {formatBRL(settings.self_purchase_bonus_value)}
-                    </p>
-                    <p className="text-[11px] text-[#767676] mt-0.5">
-                      {(settings.self_purchase_bonus_value * settings.points_per_real).toFixed(1)} pontos/un
+                      Valor base para participantes
                     </p>
                   </div>
                   <div className="bg-white border border-[#E5E5E5] p-4">
@@ -419,16 +395,16 @@ function SystemSettingsContent() {
                       {formatBRL(totalLevelsAmount)}
                     </p>
                     <p className="text-[11px] text-[#767676] mt-0.5">
-                      {totalLevelsPct.toFixed(2)}% sobre base efetiva
+                      {totalLevelsPct.toFixed(2)}% sobre base de cálculo
                     </p>
                   </div>
                   <div className="bg-[#1F361D] text-white p-4">
                     <p className="text-[11px] uppercase tracking-wider text-white/75">Total Distribuído / un</p>
                     <p className="text-xl font-semibold mt-1">
-                      {formatBRL(totalDistributedPerUnit)}
+                      {formatBRL(totalLevelsAmount)}
                     </p>
                     <p className="text-[11px] text-white/75 mt-0.5">
-                      Nível 0 + {settings.matrix_depth} níveis da matriz
+                      1º ao {settings.matrix_depth}º nível da matriz
                     </p>
                   </div>
                 </div>
@@ -437,14 +413,14 @@ function SystemSettingsContent() {
                 <div className="bg-white border border-[#E5E5E5] p-6 space-y-5">
                   <div>
                     <h2 className="text-base font-semibold text-[#1A1A1A]">
-                      Estrutura da Matriz e Benefício de Compra Própria
+                      Estrutura da Matriz e Comissões
                     </h2>
                     <p className="text-xs text-[#767676] mt-0.5">
                       Escolha a profundidade (quantos níveis recebem comissão) e os valores base por produto.
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-xs font-medium text-[#1A1A1A] mb-1.5">
                         Profundidade da Matriz (1 a 20)
@@ -494,26 +470,7 @@ function SystemSettingsContent() {
                         }
                         className="organo-input"
                       />
-                      <p className="text-[11px] text-[#767676] mt-1">Padrão Organo: R$ 65,00</p>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-[#1A1A1A] mb-1.5">
-                        Benefício Compra Própria — Nível 0 (R$)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
-                        value={settings.self_purchase_bonus_value}
-                        onChange={(e) =>
-                          updateSetting('self_purchase_bonus_value', Math.max(0, parseFloat(e.target.value) || 0))
-                        }
-                        className="organo-input"
-                      />
-                      <p className="text-[11px] text-[#767676] mt-1">
-                        Coloque 0 para não pagar nível 0
-                      </p>
+                      <p className="text-[11px] text-[#767676] mt-1">Valor padrão de venda ao participante</p>
                     </div>
                   </div>
 
@@ -680,7 +637,7 @@ function SystemSettingsContent() {
                         className="mt-0.5 accent-[#1F361D]"
                       />
                       <span>
-                        <strong>Habilitar direcionamento ao Cabeça de Rede</strong> — quando a cadeia acima do comprador tiver menos de {settings.matrix_depth} níveis, destinar o valor do {settings.matrix_depth}º nível ao Cabeça de Rede selecionado abaixo.
+                        <strong>Habilitar direcionamento ao Cabeça de Rede</strong> — quando a cadeia acima do participante tiver menos de {settings.matrix_depth} níveis, destinar o valor do {settings.matrix_depth}º nível ao Cabeça de Rede selecionado abaixo.
                       </span>
                     </label>
 

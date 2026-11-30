@@ -245,7 +245,7 @@ function MonthlyClosingsContent() {
 
                     <div className="bg-[#FAF9F6] border border-[#E5E5E5] p-4">
                       <p className="text-[11px] uppercase tracking-wider text-[#767676]">
-                        Rede + Compra Própria (Aprovados)
+                        Comissões de Rede (Aprovadas)
                       </p>
                       <p className="text-xl font-semibold text-[#1A1A1A] mt-1">
                         {formatBRL(
@@ -254,8 +254,7 @@ function MonthlyClosingsContent() {
                         )}
                       </p>
                       <p className="text-[11px] text-[#767676] mt-0.5">
-                        Rede: {formatBRL(Number(src.total_commissions_approved || 0))} • Nível 0:{' '}
-                        {formatBRL(Number(src.total_self_bonus_approved || 0))}
+                        Rede: {formatBRL(Number(src.total_commissions_approved || 0))}
                       </p>
                     </div>
 
