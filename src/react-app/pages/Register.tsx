@@ -1,562 +1,702 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router';
-import { withNoAffiliateAuth } from '@/react-app/components/withAuth';
-import { Eye, EyeOff, ArrowLeft, Check, X, CheckCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import bcrypt from 'bcryptjs';
+import toast from 'react-hot-toast';
+import {
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  ExternalLink,
+  Package,
+  Image as ImageIcon,
+  QrCode,
+  CreditCard,
+  UserCheck,
+  AlertTriangle,
+} from 'lucide-react';
+import StoreLayout from '@/react-app/components/StoreLayout';
+import { supabase } from '@/react-app/lib/supabase';
+import {
+  fetchOrganoMlmConfig,
+  type OrganoMlmSettings,
+  DEFAULT_ORGANO_SETTINGS,
+} from '@/react-app/lib/organoRules';
+import {
+  fetchPublicProducts,
+  type OrganoProduct,
+  formatBRL,
+} from '@/react-app/lib/organoCatalog';
+import { getReferralCookie } from '@/react-app/lib/organoCart';
 
-interface FormData {
-  full_name: string;
-  cpf: string;
-  email: string;
-  whatsapp: string;
-  password: string;
-  confirm_password: string;
-  referral_code: string;
-  accept_terms: boolean;
+function formatCPF(value: string) {
+  return value
+    .replace(/\D/g, '')
+    .slice(0, 11)
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d{1,2})/, '$1-$2');
 }
 
-interface FormErrors {
-  [key: string]: string;
+function validateCPF(cpf: string): boolean {
+  const digits = cpf.replace(/\D/g, '');
+  if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += parseInt(digits[i], 10) * (10 - i);
+  let rem = (sum * 10) % 11;
+  if (rem === 10 || rem === 11) rem = 0;
+  if (rem !== parseInt(digits[9], 10)) return false;
+  sum = 0;
+  for (let i = 0; i < 10; i++) sum += parseInt(digits[i], 10) * (11 - i);
+  rem = (sum * 10) % 11;
+  if (rem === 10 || rem === 11) rem = 0;
+  return rem === parseInt(digits[10], 10);
 }
 
-function Register() {
-  const navigate = useNavigate();
-  const [formData, setFormData] = useState<FormData>({
-    full_name: '',
-    cpf: '',
-    email: '',
-    whatsapp: '',
-    password: '',
-    confirm_password: '',
-    referral_code: '',
-    accept_terms: false
-  });
-  
+function formatPhone(value: string) {
+  const d = value.replace(/\D/g, '').slice(0, 11);
+  if (d.length <= 10) return d.replace(/(\d{2})(\d{4})(\d{0,4})/, '($1) $2-$3').trim();
+  return d.replace(/(\d{2})(\d{5})(\d{0,4})/, '($1) $2-$3').trim();
+}
+
+export default function Register() {
+  const [settings, setSettings] = useState<OrganoMlmSettings>(DEFAULT_ORGANO_SETTINGS);
+  const [kitProducts, setKitProducts] = useState<OrganoProduct[]>([]);
+  const [loadingInit, setLoadingInit] = useState(true);
+
+  // Dados pessoais
+  const [fullName, setFullName] = useState('');
+  const [cpf, setCpf] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [errors, setErrors] = useState<FormErrors>({});
-  const [isLoading, setIsLoading] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
-  // Get referral code from URL parameter
+  // Indicação
+  const [referralCode, setReferralCode] = useState('');
+  const [referrerInfo, setReferrerInfo] = useState<{ id: number; full_name: string; referral_code: string } | null>(null);
+  const [checkingRef, setCheckingRef] = useState(false);
+
+  // Produtos selecionados (array de product IDs; permite repetir ou combinar até atingir registration_products_count)
+  const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
+
+  // Endereço
+  const [cep, setCep] = useState('');
+  const [street, setStreet] = useState('');
+  const [number, setNumber] = useState('');
+  const [complement, setComplement] = useState('');
+  const [neighborhood, setNeighborhood] = useState('');
+  const [city, setCity] = useState('');
+  const [stateUf, setStateUf] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'pix' | 'credit_card'>('pix');
+
+  const [submitting, setSubmitting] = useState(false);
+  const [registrationResult, setRegistrationResult] = useState<{
+    order_number: string;
+    referral_code: string;
+    total_amount: number;
+    mpInitPoint?: string | null;
+  } | null>(null);
+
   useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const refCode = urlParams.get('ref') || '3FE737E4';
-    
-    setFormData(prev => ({ ...prev, referral_code: refCode.toUpperCase() }));
+    const params = new URLSearchParams(window.location.search);
+    const refFromUrl = params.get('ref') || getReferralCookie() || '';
+    if (refFromUrl) {
+      const code = refFromUrl.trim().toUpperCase();
+      setReferralCode(code);
+      resolveReferrer(code);
+    }
+
+    Promise.all([
+      fetchOrganoMlmConfig().catch(() => null),
+      fetchPublicProducts({ starterKitOnly: true }),
+    ])
+      .then(([cfg, prods]) => {
+        if (cfg) setSettings(cfg.settings);
+        setKitProducts(prods.filter((p) => p.stock_quantity > 0));
+      })
+      .finally(() => setLoadingInit(false));
   }, []);
 
-  // CPF formatting and validation
-  const formatCPF = (value: string) => {
-    const digits = value.replace(/\D/g, '');
-    return digits
-      .replace(/(\d{3})(\d)/, '$1.$2')
-      .replace(/(\d{3})(\d)/, '$1.$2')
-      .replace(/(\d{3})(\d{1,2})/, '$1-$2')
-      .replace(/(-\d{2})\d+?$/, '$1');
-  };
-
-  const validateCPF = (cpf: string) => {
-    const digits = cpf.replace(/\D/g, '');
-    if (digits.length !== 11) return false;
-    
-    // Check for repeated digits
-    if (/^(\d)\1{10}$/.test(digits)) return false;
-    
-    // Validate check digits
-    let sum = 0;
-    for (let i = 0; i < 9; i++) {
-      sum += parseInt(digits[i]) * (10 - i);
+  const resolveReferrer = async (code: string) => {
+    const trimmed = code.trim().toUpperCase();
+    if (!trimmed) {
+      setReferrerInfo(null);
+      return;
     }
-    let remainder = (sum * 10) % 11;
-    if (remainder === 10 || remainder === 11) remainder = 0;
-    if (remainder !== parseInt(digits[9])) return false;
-    
-    sum = 0;
-    for (let i = 0; i < 10; i++) {
-      sum += parseInt(digits[i]) * (11 - i);
-    }
-    remainder = (sum * 10) % 11;
-    if (remainder === 10 || remainder === 11) remainder = 0;
-    if (remainder !== parseInt(digits[10])) return false;
-    
-    return true;
-  };
-
-  // WhatsApp formatting
-  const formatWhatsApp = (value: string) => {
-    const digits = value.replace(/\D/g, '');
-    if (digits.length <= 10) {
-      return digits.replace(/(\d{2})(\d{4})(\d{4})/, '($1) $2-$3');
-    } else {
-      return digits.replace(/(\d{2})(\d{5})(\d{4})/, '($1) $2-$3');
+    setCheckingRef(true);
+    try {
+      const { data } = await supabase.rpc('organo_resolve_referrer', {
+        p_referral_code: trimmed,
+      });
+      setReferrerInfo(data || null);
+    } catch {
+      setReferrerInfo(null);
+    } finally {
+      setCheckingRef(false);
     }
   };
 
-  // Password strength validation
-  const getPasswordStrength = (password: string) => {
-    if (password.length < 6) return { strength: 0, text: 'Muito fraca', color: 'bg-red-500' };
-    
-    let score = 0;
-    if (password.length >= 8) score++;
-    if (/[a-z]/.test(password)) score++;
-    if (/[A-Z]/.test(password)) score++;
-    if (/[0-9]/.test(password)) score++;
-    if (/[^a-zA-Z0-9]/.test(password)) score++;
-    
-    if (score <= 2) return { strength: 33, text: 'Fraca', color: 'bg-red-500' };
-    if (score === 3) return { strength: 66, text: 'Média', color: 'bg-yellow-500' };
-    if (score >= 4) return { strength: 100, text: 'Forte', color: 'bg-[#70ff00]' };
-    
-    return { strength: 0, text: 'Muito fraca', color: 'bg-red-500' };
+  const requiredProducts = settings.registration_products_count;
+
+  const toggleAddProduct = (productId: number) => {
+    if (selectedProductIds.length >= requiredProducts) {
+      toast.error(`Você já escolheu os ${requiredProducts} produtos incluídos no cadastro.`);
+      return;
+    }
+    setSelectedProductIds((prev) => [...prev, productId]);
   };
 
-  const handleInputChange = (field: keyof FormData, value: string | boolean) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-    
-    // Clear error when user starts typing
-    if (errors[field]) {
-      const newErrors = { ...errors };
-      delete newErrors[field];
-      setErrors(newErrors);
-    }
+  const removeOneProduct = (productId: number) => {
+    setSelectedProductIds((prev) => {
+      const idx = prev.lastIndexOf(productId);
+      if (idx === -1) return prev;
+      return [...prev.slice(0, idx), ...prev.slice(idx + 1)];
+    });
   };
 
-  const handleCPFChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const formatted = formatCPF(e.target.value);
-    handleInputChange('cpf', formatted);
-  };
+  const getSelectedCount = (productId: number) =>
+    selectedProductIds.filter((id) => id === productId).length;
 
-  const handleWhatsAppChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-    const digits = value.replace(/\D/g, '');
-    
-    if (digits.length <= 11) {
-      handleInputChange('whatsapp', formatWhatsApp(digits));
-    }
-  };
-
-  const validateForm = (): boolean => {
-    const newErrors: FormErrors = {};
-
-    // Required fields
-    if (!formData.full_name.trim()) {
-      newErrors.full_name = 'Nome completo é obrigatório.';
-    }
-
-    if (!formData.cpf.trim()) {
-      newErrors.cpf = 'CPF é obrigatório.';
-    } else if (!validateCPF(formData.cpf)) {
-      newErrors.cpf = 'CPF inválido.';
-    }
-
-    if (!formData.email.trim()) {
-      newErrors.email = 'E-mail é obrigatório.';
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
-      newErrors.email = 'E-mail inválido.';
-    }
-
-    if (!formData.password) {
-      newErrors.password = 'Senha é obrigatória.';
-    } else if (formData.password.length < 6) {
-      newErrors.password = 'Senha deve ter pelo menos 6 caracteres.';
-    }
-
-    if (!formData.confirm_password) {
-      newErrors.confirm_password = 'Confirmação de senha é obrigatória.';
-    } else if (formData.password !== formData.confirm_password) {
-      newErrors.confirm_password = 'Senhas não coincidem.';
-    }
-
-    if (!formData.accept_terms) {
-      newErrors.accept_terms = 'Você deve aceitar os termos e política de privacidade.';
-    }
-
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+  const handleCepBlur = async () => {
+    const digits = cep.replace(/\D/g, '');
+    if (digits.length !== 8) return;
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+      const data = await res.json();
+      if (!data.erro) {
+        setStreet(data.logradouro || '');
+        setNeighborhood(data.bairro || '');
+        setCity(data.localidade || '');
+        setStateUf(data.uf || '');
+      }
+    } catch {}
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!validateForm()) {
-      return;
+
+    if (!fullName.trim()) return toast.error('Informe seu nome completo.');
+    if (!validateCPF(cpf)) return toast.error('CPF inválido.');
+    if (!email.trim() || !email.includes('@')) return toast.error('E-mail inválido.');
+    if (password.length < 6) return toast.error('A senha deve ter pelo menos 6 caracteres.');
+    if (password !== confirmPassword) return toast.error('As senhas não coincidem.');
+    if (requiredProducts > 0 && selectedProductIds.length !== requiredProducts) {
+      return toast.error(`Escolha exatamente ${requiredProducts} produto(s) do kit de cadastro.`);
     }
-    
-    setIsLoading(true);
-    
+    if (!cep.trim() || !street.trim() || !number.trim() || !city.trim()) {
+      return toast.error('Preencha seu endereço de entrega para envio dos produtos do kit.');
+    }
+    if (!acceptTerms) return toast.error('Aceite os termos de uso e privacidade.');
+
+    setSubmitting(true);
     try {
-      const cpfDigits = formData.cpf.replace(/\D/g, '');
-      const whatsappDigits = formData.whatsapp.replace(/\D/g, '');
-      
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      const response = await fetch('/api/affiliate/register', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          full_name: formData.full_name.trim(),
-          cpf: cpfDigits,
-          email: formData.email.trim(),
-          whatsapp: whatsappDigits || null,
-          password: formData.password,
-          referral_code: formData.referral_code.trim() || null
-        }),
+      const passwordHash = await bcrypt.hash(password, 10);
+
+      const { data, error } = await supabase.rpc('organo_register_participant', {
+        p_full_name: fullName.trim(),
+        p_cpf: cpf.replace(/\D/g, ''),
+        p_email: email.trim().toLowerCase(),
+        p_phone: phone.replace(/\D/g, '') || null,
+        p_password_hash: passwordHash,
+        p_referral_code: referralCode.trim().toUpperCase() || null,
+        p_selected_product_ids: selectedProductIds,
+        p_shipping_address: {
+          cep: cep.trim(),
+          street: street.trim(),
+          number: number.trim(),
+          complement: complement.trim(),
+          neighborhood: neighborhood.trim(),
+          city: city.trim(),
+          state: stateUf.trim().toUpperCase(),
+        },
+        p_payment_method: paymentMethod,
       });
-      
-      const data = await response.json();
-      
-      if (response.ok) {
-        const token = data?.token;
-        if (token) {
-          try {
-            localStorage.setItem('affiliate_token', token);
-            if (data?.affiliate) {
-              localStorage.setItem('affiliate_user', JSON.stringify(data.affiliate));
-            }
-          } catch {}
+
+      if (error) throw new Error(error.message);
+
+      // Tenta criar link de pagamento Mercado Pago se configurado
+      let mpInitPoint: string | null = null;
+      try {
+        const mpRes = await fetch('/api/organo/mercadopago', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            order_id: data.order_id,
+            order_number: data.order_number,
+            total_amount: data.total_amount,
+            customer_email: email.trim().toLowerCase(),
+            customer_name: fullName.trim(),
+            origin: window.location.origin,
+          }),
+        });
+        if (mpRes.ok) {
+          const mpData = await mpRes.json();
+          mpInitPoint = mpData.init_point || mpData.sandbox_init_point || null;
         }
-        navigate('/dashboard');
-      } else {
-        // Handle different error types
-        if (response.status === 409) {
-          if (data.field === 'cpf') {
-            setErrors({ cpf: 'CPF já está cadastrado.' });
-          } else if (data.field === 'email') {
-            setErrors({ email: 'E-mail já está cadastrado.' });
-          } else {
-            setErrors({ general: data.error || 'CPF ou e-mail já estão cadastrados.' });
-          }
-        } else if (response.status === 400) {
-          if (data.field_errors) {
-            setErrors(data.field_errors);
-          } else {
-            setErrors({ general: data.error || 'Dados inválidos.' });
-          }
-        } else {
-          setErrors({ general: data.error || 'Erro ao criar conta. Tente novamente.' });
-        }
-      }
-    } catch (error) {
-      setErrors({ general: 'Erro de conexão. Tente novamente.' });
+      } catch {}
+
+      setRegistrationResult({
+        order_number: data.order_number,
+        referral_code: data.referral_code,
+        total_amount: Number(data.total_amount),
+        mpInitPoint,
+      });
+      toast.success('Cadastro registrado! Finalize o pagamento para liberar sua conta.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao concluir cadastro.');
     } finally {
-      setIsLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const passwordStrength = getPasswordStrength(formData.password);
+  if (registrationResult) {
+    return (
+      <StoreLayout>
+        <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-6">
+          <CheckCircle2 className="w-14 h-14 text-[#1F361D] mx-auto stroke-[1.5]" />
+          <div className="space-y-1.5">
+            <p className="text-[11px] uppercase tracking-[0.2em] text-[#6F8241] font-semibold">
+              Adesão Organo Conecta
+            </p>
+            <h1 className="text-2xl font-medium text-[#1A1A1A]">
+              Cadastro Recebido!
+            </h1>
+            <p className="text-sm text-[#555555]">
+              Pedido de adesão: <strong>#{registrationResult.order_number}</strong> • Valor:{' '}
+              <strong>{formatBRL(registrationResult.total_amount)}</strong>
+            </p>
+            <p className="text-xs text-[#767676]">
+              Seu código de indicação reservado:{' '}
+              <span className="font-mono font-semibold text-[#1F361D]">{registrationResult.referral_code}</span>
+            </p>
+          </div>
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-[#001144] to-[#000011] flex items-center justify-center px-4 py-8">
-      <div className="max-w-md w-full">
-        {/* Back to home */}
-        <Link
-          to="/"
-          className="inline-flex items-center text-slate-300 hover:text-white mb-8 transition-colors group"
-        >
-          <ArrowLeft className="w-4 h-4 mr-2 group-hover:-translate-x-1 transition-transform" />
-          Voltar ao início
-        </Link>
-
-        {/* Register Card */}
-        <div className="backdrop-blur-lg bg-white/5 rounded-3xl shadow-2xl p-8 border border-[#001144]/40 relative overflow-hidden">
-          {/* Glassmorphism overlay */}
-          <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent rounded-3xl pointer-events-none"></div>
-          
-          <div className="relative z-10">
-            {/* Header */}
-            <div className="text-center mb-8">
-              <div className="w-16 h-16 bg-gradient-to-br from-[#70ff00] to-[#50cc00] rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-                <span className="text-[#001144] font-bold text-2xl">C</span>
-              </div>
-              <h1 className="text-2xl font-bold text-white mb-2">
-                CashMais
-              </h1>
-              <p className="text-slate-300 text-sm">
-                Cadastro de Afiliado
+          {registrationResult.mpInitPoint ? (
+            <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] space-y-4">
+              <p className="text-xs text-[#4A4A4A]">
+                Conclua o pagamento de <strong>{formatBRL(registrationResult.total_amount)}</strong> via{' '}
+                <strong>Mercado Pago</strong>. Assim que confirmado, sua conta e seu acesso ao escritório serão liberados automaticamente.
+              </p>
+              <a
+                href={registrationResult.mpInitPoint}
+                className="organo-btn-primary px-8 py-3.5 text-xs uppercase tracking-wider inline-flex items-center gap-2"
+              >
+                <span>Pagar Adesão no Mercado Pago</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
+          ) : (
+            <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] text-xs text-[#4A4A4A] space-y-2">
+              <p className="font-semibold text-[#1A1A1A]">Aguardando confirmação do pagamento</p>
+              <p>
+                Assim que o pagamento de <strong>{formatBRL(registrationResult.total_amount)}</strong> for confirmado, seu acesso será liberado automaticamente e seus {requiredProducts} produtos serão separados para envio.
               </p>
             </div>
+          )}
 
-            {/* General Error Message */}
-            {errors.general && (
-              <div className="mb-6 p-3 bg-red-500/10 border border-red-400/30 rounded-lg">
-                <p className="text-sm text-red-400">{errors.general}</p>
+          <div className="flex justify-center gap-3 pt-2">
+            <Link to="/login" className="organo-btn-forest px-6 py-3 text-xs uppercase tracking-wider">
+              Ir para Login
+            </Link>
+            <Link to="/" className="organo-btn-outline px-6 py-3 text-xs uppercase tracking-wider">
+              Voltar à Loja
+            </Link>
+          </div>
+        </div>
+      </StoreLayout>
+    );
+  }
+
+  return (
+    <StoreLayout>
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
+        <div className="text-center mb-10 space-y-2">
+          <p className="text-[11px] uppercase tracking-[0.2em] text-[#6F8241] font-semibold">
+            Faça Parte da Rede
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-medium text-[#1A1A1A]">
+            Cadastro de Participante
+          </h1>
+          <p className="text-sm text-[#767676] max-w-xl mx-auto">
+            Adesão única de <strong className="text-[#1A1A1A]">{formatBRL(settings.registration_fee)}</strong> com{' '}
+            <strong className="text-[#1A1A1A]">{requiredProducts} produtos incluídos</strong> sem cobrança adicional.
+          </p>
+        </div>
+
+        {loadingInit ? (
+          <div className="py-20 flex justify-center">
+            <div className="w-8 h-8 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-8">
+            {/* PASSO 1: INDICADOR & DADOS PESSOAIS */}
+            <div className="border border-[#E5E5E5] bg-white p-6 space-y-5">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#1A1A1A]">
+                1. Dados Pessoais e Indicação
+              </h2>
+
+              {/* Código de Indicação */}
+              <div className="bg-[#FAF9F6] border border-[#E5E5E5] p-4 space-y-2">
+                <label className="block text-xs font-medium text-[#1A1A1A]">
+                  Código de Indicação (quem convidou você)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+                  <input
+                    type="text"
+                    value={referralCode}
+                    onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                    onBlur={() => resolveReferrer(referralCode)}
+                    placeholder="Ex: 3FE737E4"
+                    className="organo-input sm:max-w-[220px] font-mono uppercase"
+                  />
+                  {checkingRef ? (
+                    <span className="text-xs text-[#767676]">Verificando código...</span>
+                  ) : referrerInfo ? (
+                    <span className="text-xs text-[#1F361D] font-medium inline-flex items-center gap-1.5">
+                      <UserCheck className="w-4 h-4" />
+                      Indicado por: <strong>{referrerInfo.full_name}</strong>
+                    </span>
+                  ) : referralCode.trim() ? (
+                    <span className="text-xs text-amber-700 inline-flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      Código não encontrado ou inativo
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1">Nome Completo *</label>
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">CPF *</label>
+                  <input
+                    type="text"
+                    required
+                    value={cpf}
+                    onChange={(e) => setCpf(formatCPF(e.target.value))}
+                    placeholder="000.000.000-00"
+                    className="organo-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">WhatsApp</label>
+                  <input
+                    type="text"
+                    value={phone}
+                    onChange={(e) => setPhone(formatPhone(e.target.value))}
+                    placeholder="(11) 99999-9999"
+                    className="organo-input"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1">E-mail *</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Senha *</label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="organo-input pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#767676]"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Confirmar Senha *</label>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* PASSO 2: ESCOLHA OBRIGATÓRIA DOS 2 PRODUTOS INCLUSOS */}
+            {requiredProducts > 0 && (
+              <div className="border border-[#E5E5E5] bg-white p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold uppercase tracking-wider text-[#1A1A1A] flex items-center gap-2">
+                      <Package className="w-4 h-4 text-[#1F361D]" />
+                      <span>2. Escolha seus {requiredProducts} Produtos (Inclusos na Adesão)</span>
+                    </h2>
+                    <p className="text-xs text-[#767676] mt-0.5">
+                      Sem cobrança adicional — os {requiredProducts} produtos já estão incluídos nos {formatBRL(settings.registration_fee)}.
+                    </p>
+                  </div>
+                  <span
+                    className={`px-3 py-1 text-xs font-semibold border ${
+                      selectedProductIds.length === requiredProducts
+                        ? 'bg-[#1F361D] text-white border-[#1F361D]'
+                        : 'bg-[#FAF9F6] text-[#1A1A1A] border-[#E5E5E5]'
+                    }`}
+                  >
+                    Selecionados: {selectedProductIds.length} / {requiredProducts}
+                  </span>
+                </div>
+
+                {kitProducts.length === 0 ? (
+                  <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] text-center text-xs text-[#767676]">
+                    Nenhum produto elegível para o kit de cadastro disponível no momento. Cadastre os produtos no Painel Admin marcando "Elegível Kit Cadastro".
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                    {kitProducts.map((prod) => {
+                      const count = getSelectedCount(prod.id);
+                      return (
+                        <div
+                          key={prod.id}
+                          className={`border p-3 flex flex-col justify-between transition-colors ${
+                            count > 0 ? 'border-[#1F361D] bg-[#FAF9F6]' : 'border-[#E5E5E5] bg-white'
+                          }`}
+                        >
+                          <div>
+                            <div className="aspect-[4/4] bg-[#FAF9F6] overflow-hidden mb-3 flex items-center justify-center">
+                              {prod.main_image_url ? (
+                                <img
+                                  src={prod.main_image_url}
+                                  alt={prod.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <ImageIcon className="w-8 h-8 text-[#CCCCCC]" />
+                              )}
+                            </div>
+                            <p className="text-xs font-medium text-[#1A1A1A] line-clamp-2">
+                              {prod.name}
+                            </p>
+                          </div>
+
+                          <div className="mt-3 pt-2 border-t border-[#F0F0F0] flex items-center justify-between">
+                            {count > 0 ? (
+                              <div className="flex items-center gap-2 w-full justify-between">
+                                <button
+                                  type="button"
+                                  onClick={() => removeOneProduct(prod.id)}
+                                  className="px-2.5 py-1 border border-[#DCDCDC] text-xs hover:border-[#1A1A1A]"
+                                >
+                                  -
+                                </button>
+                                <span className="text-xs font-semibold text-[#1F361D]">
+                                  {count} selecionado(s)
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={selectedProductIds.length >= requiredProducts}
+                                  onClick={() => toggleAddProduct(prod.id)}
+                                  className="px-2.5 py-1 border border-[#DCDCDC] text-xs hover:border-[#1A1A1A] disabled:opacity-40"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={selectedProductIds.length >= requiredProducts}
+                                onClick={() => toggleAddProduct(prod.id)}
+                                className="w-full py-2 text-xs font-medium organo-btn-outline disabled:opacity-40"
+                              >
+                                Selecionar
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Register Form */}
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Nome Completo */}
-              <div>
-                <label htmlFor="full_name" className="block text-sm font-medium text-white mb-2">
-                  Nome Completo *
-                </label>
-                <input
-                  type="text"
-                  id="full_name"
-                  value={formData.full_name}
-                  onChange={(e) => handleInputChange('full_name', e.target.value)}
-                  placeholder="Seu nome completo"
-                  className={`w-full px-4 py-3 bg-white/10 border rounded-xl text-white placeholder-slate-400 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#70ff00] focus:border-[#70ff00] ${
-                    errors.full_name ? 'border-red-400' : 'border-white/20'
-                  }`}
-                />
-                {errors.full_name && (
-                  <p className="mt-1 text-sm text-red-400">{errors.full_name}</p>
-                )}
-              </div>
+            {/* PASSO 3: ENDEREÇO & PAGAMENTO */}
+            <div className="border border-[#E5E5E5] bg-white p-6 space-y-5">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#1A1A1A]">
+                3. Endereço para Entrega do Kit e Pagamento
+              </h2>
 
-              {/* CPF */}
-              <div>
-                <label htmlFor="cpf" className="block text-sm font-medium text-white mb-2">
-                  CPF *
-                </label>
-                <input
-                  type="text"
-                  id="cpf"
-                  value={formData.cpf}
-                  onChange={handleCPFChange}
-                  maxLength={14}
-                  placeholder="000.000.000-00"
-                  className={`w-full px-4 py-3 bg-white/10 border rounded-xl text-white placeholder-slate-400 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#70ff00] focus:border-[#70ff00] ${
-                    errors.cpf ? 'border-red-400' : 'border-white/20'
-                  }`}
-                />
-                {errors.cpf && (
-                  <p className="mt-1 text-sm text-red-400">{errors.cpf}</p>
-                )}
-              </div>
-
-              {/* E-mail */}
-              <div>
-                <label htmlFor="email" className="block text-sm font-medium text-white mb-2">
-                  E-mail *
-                </label>
-                <input
-                  type="email"
-                  id="email"
-                  value={formData.email}
-                  onChange={(e) => handleInputChange('email', e.target.value)}
-                  placeholder="seu@email.com"
-                  className={`w-full px-4 py-3 bg-white/10 border rounded-xl text-white placeholder-slate-400 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#70ff00] focus:border-[#70ff00] ${
-                    errors.email ? 'border-red-400' : 'border-white/20'
-                  }`}
-                />
-                {errors.email && (
-                  <p className="mt-1 text-sm text-red-400">{errors.email}</p>
-                )}
-              </div>
-
-              {/* WhatsApp */}
-              <div>
-                <label htmlFor="whatsapp" className="block text-sm font-medium text-white mb-2">
-                  WhatsApp
-                </label>
-                <input
-                  type="text"
-                  id="whatsapp"
-                  value={formData.whatsapp}
-                  onChange={handleWhatsAppChange}
-                  placeholder="(11) 99999-9999"
-                  className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-slate-400 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#70ff00] focus:border-[#70ff00]"
-                />
-              </div>
-
-              {/* Senha */}
-              <div>
-                <label htmlFor="password" className="block text-sm font-medium text-white mb-2">
-                  Senha *
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    id="password"
-                    value={formData.password}
-                    onChange={(e) => handleInputChange('password', e.target.value)}
-                    placeholder="Digite sua senha"
-                    className={`w-full px-4 py-3 pr-12 bg-white/10 border rounded-xl text-white placeholder-slate-400 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#70ff00] focus:border-[#70ff00] ${
-                      errors.password ? 'border-red-400' : 'border-white/20'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
-                  >
-                    {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                  </button>
-                </div>
-                
-                {/* Password Strength Indicator */}
-                {formData.password && (
-                  <div className="mt-2">
-                    <div className="flex items-center space-x-2">
-                      <div className="flex-1 h-2 bg-white/20 rounded-full overflow-hidden">
-                        <div 
-                          className={`h-full transition-all duration-300 ${passwordStrength.color}`}
-                          style={{ width: `${passwordStrength.strength}%` }}
-                        ></div>
-                      </div>
-                      <span className="text-xs text-slate-300">{passwordStrength.text}</span>
-                    </div>
-                  </div>
-                )}
-                
-                {errors.password && (
-                  <p className="mt-1 text-sm text-red-400">{errors.password}</p>
-                )}
-              </div>
-
-              {/* Confirmar Senha */}
-              <div>
-                <label htmlFor="confirm_password" className="block text-sm font-medium text-white mb-2">
-                  Confirmar Senha *
-                </label>
-                <div className="relative">
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    id="confirm_password"
-                    value={formData.confirm_password}
-                    onChange={(e) => handleInputChange('confirm_password', e.target.value)}
-                    placeholder="Confirme sua senha"
-                    className={`w-full px-4 py-3 pr-12 bg-white/10 border rounded-xl text-white placeholder-slate-400 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#70ff00] focus:border-[#70ff00] ${
-                      errors.confirm_password ? 'border-red-400' : 'border-white/20'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
-                  >
-                    {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                  </button>
-                </div>
-                
-                {/* Password Match Indicator */}
-                {formData.confirm_password && formData.password && (
-                  <div className="mt-2 flex items-center space-x-2">
-                    {formData.password === formData.confirm_password ? (
-                      <>
-                        <Check className="w-4 h-4 text-[#70ff00]" />
-                        <span className="text-xs text-[#70ff00]">Senhas coincidem</span>
-                      </>
-                    ) : (
-                      <>
-                        <X className="w-4 h-4 text-red-400" />
-                        <span className="text-xs text-red-400">Senhas não coincidem</span>
-                      </>
-                    )}
-                  </div>
-                )}
-                
-                {errors.confirm_password && (
-                  <p className="mt-1 text-sm text-red-400">{errors.confirm_password}</p>
-                )}
-              </div>
-
-              {/* Código de Indicação */}
-              <div>
-                <label htmlFor="referral_code" className="block text-sm font-medium text-white mb-2">
-                  Código de Indicação
-                </label>
-                <div className="relative">
+              <div className="grid grid-cols-1 sm:grid-cols-6 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1">CEP *</label>
                   <input
                     type="text"
-                    id="referral_code"
-                    value={formData.referral_code}
-                    onChange={(e) => handleInputChange('referral_code', e.target.value.toUpperCase())}
-                    placeholder="Código opcional"
-                    className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-slate-400 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#70ff00] focus:border-[#70ff00]"
+                    required
+                    value={cep}
+                    onChange={(e) => setCep(e.target.value)}
+                    onBlur={handleCepBlur}
+                    placeholder="00000-000"
+                    maxLength={9}
+                    className="organo-input"
                   />
-                  {formData.referral_code && (
-                    <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
-                      <svg className="w-5 h-5 text-[#70ff00]" fill="currentColor" viewBox="0 0 20 20">
-                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd"></path>
-                      </svg>
-                    </div>
-                  )}
                 </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  {formData.referral_code 
-                    ? `Você será indicado pelo código: ${formData.referral_code}` 
-                    : 'Se você foi indicado por alguém, digite o código aqui'
-                  }
-                </p>
-                {formData.referral_code && (
-                  <div className="mt-2 p-2 bg-[#70ff00]/10 border border-[#70ff00]/30 rounded-lg">
-                    <p className="text-[#70ff00] text-xs">
-                      ✅ Código de indicação aplicado! Você e seu indicador ganharão comissões.
-                    </p>
-                  </div>
-                )}
+                <div className="sm:col-span-4">
+                  <label className="block text-xs font-medium mb-1">Rua / Avenida *</label>
+                  <input
+                    type="text"
+                    required
+                    value={street}
+                    onChange={(e) => setStreet(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1">Número *</label>
+                  <input
+                    type="text"
+                    required
+                    value={number}
+                    onChange={(e) => setNumber(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1">Complemento</label>
+                  <input
+                    type="text"
+                    value={complement}
+                    onChange={(e) => setComplement(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1">Bairro *</label>
+                  <input
+                    type="text"
+                    required
+                    value={neighborhood}
+                    onChange={(e) => setNeighborhood(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block text-xs font-medium mb-1">Cidade *</label>
+                  <input
+                    type="text"
+                    required
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1">UF *</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={2}
+                    value={stateUf}
+                    onChange={(e) => setStateUf(e.target.value.toUpperCase())}
+                    className="organo-input uppercase"
+                  />
+                </div>
               </div>
 
-              {/* Termos e Condições */}
-              <div>
-                <div className="flex items-start">
-                  <div className="flex items-center h-5">
-                    <input
-                      type="checkbox"
-                      id="accept_terms"
-                      checked={formData.accept_terms}
-                      onChange={(e) => handleInputChange('accept_terms', e.target.checked)}
-                      className="w-4 h-4 text-[#70ff00] bg-white/10 border-white/30 rounded focus:ring-[#70ff00] focus:ring-2"
-                    />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('pix')}
+                  className={`p-3.5 border text-left flex items-center gap-3 ${
+                    paymentMethod === 'pix' ? 'border-[#1F361D] bg-[#FAF9F6]' : 'border-[#E5E5E5]'
+                  }`}
+                >
+                  <QrCode className="w-5 h-5 text-[#1F361D]" />
+                  <div>
+                    <p className="font-semibold">PIX (Mercado Pago)</p>
+                    <p className="text-[11px] text-[#767676]">Liberação automática após confirmação</p>
                   </div>
-                  <div className="ml-3">
-                    <label htmlFor="accept_terms" className="text-sm text-slate-300">
-                      Aceito os{' '}
-                      <Link
-                        to="/termos"
-                        target="_blank"
-                        className="text-[#70ff00] hover:text-[#50cc00] underline transition-colors"
-                      >
-                        Termos de Uso
-                      </Link>
-                      {' '}e a{' '}
-                      <Link
-                        to="/politica"
-                        target="_blank"
-                        className="text-[#70ff00] hover:text-[#50cc00] underline transition-colors"
-                      >
-                        Política de Privacidade
-                      </Link>
-                      {' '}*
-                    </label>
-                    {errors.accept_terms && (
-                      <p className="mt-1 text-sm text-red-400">{errors.accept_terms}</p>
-                    )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('credit_card')}
+                  className={`p-3.5 border text-left flex items-center gap-3 ${
+                    paymentMethod === 'credit_card' ? 'border-[#1F361D] bg-[#FAF9F6]' : 'border-[#E5E5E5]'
+                  }`}
+                >
+                  <CreditCard className="w-5 h-5 text-[#1F361D]" />
+                  <div>
+                    <p className="font-semibold">Cartão de Crédito</p>
+                    <p className="text-[11px] text-[#767676]">Parcelamento via Mercado Pago</p>
                   </div>
-                </div>
+                </button>
               </div>
 
-              {/* Register Button */}
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full bg-[#70ff00] text-[#001144] font-semibold py-3 px-6 rounded-xl hover:scale-[1.02] hover:shadow-lg hover:shadow-[#70ff00]/25 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center justify-center"
-              >
-                {isLoading ? (
-                  <div className="animate-spin w-5 h-5 mr-2 border-2 border-[#001144] border-t-transparent rounded-full"></div>
-                ) : (
-                  <CheckCircle className="w-5 h-5 mr-2" />
-                )}
-                {isLoading ? 'Criando conta...' : 'Criar conta'}
-              </button>
-            </form>
+              <label className="flex items-start gap-2.5 text-xs text-[#4A4A4A] cursor-pointer pt-2">
+                <input
+                  type="checkbox"
+                  checked={acceptTerms}
+                  onChange={(e) => setAcceptTerms(e.target.checked)}
+                  className="mt-0.5 accent-[#1F361D]"
+                />
+                <span>
+                  Li e aceito os{' '}
+                  <Link to="/termos" className="underline text-[#1F361D]">
+                    Termos de Uso
+                  </Link>{' '}
+                  e a{' '}
+                  <Link to="/privacidade" className="underline text-[#1F361D]">
+                    Política de Privacidade
+                  </Link>{' '}
+                  da Organo Conecta.
+                </span>
+              </label>
 
-            {/* Login Link */}
-            <div className="mt-6 text-center text-sm">
-              <span className="text-slate-400">Já tem conta? </span>
-              <Link
-                to="/login"
-                className="text-[#70ff00] hover:text-[#50cc00] transition-colors font-medium"
-              >
-                Faça login
-              </Link>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-[#EFEFEF]">
+                <div>
+                  <p className="text-xs text-[#767676]">Total da adesão ({requiredProducts} produtos inclusos)</p>
+                  <p className="text-2xl font-semibold text-[#1A1A1A]">
+                    {formatBRL(settings.registration_fee)}
+                  </p>
+                </div>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="h-12 px-8 organo-btn-primary text-xs uppercase tracking-wider"
+                >
+                  {submitting ? 'Processando cadastro...' : `Finalizar Cadastro (${formatBRL(settings.registration_fee)})`}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
+
+            <p className="text-center text-xs text-[#767676]">
+              Já é participante?{' '}
+              <Link to="/login" className="text-[#1F361D] font-medium underline">
+                Entrar no escritório
+              </Link>
+            </p>
+          </form>
+        )}
       </div>
-    </div>
+    </StoreLayout>
   );
 }
-
-export default withNoAffiliateAuth(Register);

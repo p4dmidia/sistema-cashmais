@@ -1,275 +1,173 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router';
 import { withNoAffiliateAuth } from '@/react-app/components/withAuth';
-import { Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle } from 'lucide-react';
+import StoreLayout from '@/react-app/components/StoreLayout';
+import OrganoLogo from '@/react-app/components/OrganoLogo';
 
 function Login() {
-  const [formData, setFormData] = useState({
-    cpf: '',
-    password: ''
-  });
+  const [formData, setFormData] = useState({ cpf: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
-  const [errors, setErrors] = useState<{[key: string]: string}>({});
+  const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isLoading, setIsLoading] = useState(false);
 
-  // CPF formatting and validation
-  const formatCPF = (value: string) => {
-    const digits = value.replace(/\D/g, '');
-    return digits
+  const formatCPF = (value: string) =>
+    value
+      .replace(/\D/g, '')
+      .slice(0, 11)
       .replace(/(\d{3})(\d)/, '$1.$2')
       .replace(/(\d{3})(\d)/, '$1.$2')
-      .replace(/(\d{3})(\d{1,2})/, '$1-$2')
-      .replace(/(-\d{2})\d+?$/, '$1');
-  };
+      .replace(/(\d{3})(\d{1,2})/, '$1-$2');
 
   const validateCPF = (cpf: string) => {
     const digits = cpf.replace(/\D/g, '');
-    if (digits.length !== 11) return false;
-    
-    // Check for repeated digits
-    if (/^(\d)\1{10}$/.test(digits)) return false;
-    
-    // Validate check digits
+    if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) return false;
     let sum = 0;
-    for (let i = 0; i < 9; i++) {
-      sum += parseInt(digits[i]) * (10 - i);
-    }
-    let remainder = (sum * 10) % 11;
-    if (remainder === 10 || remainder === 11) remainder = 0;
-    if (remainder !== parseInt(digits[9])) return false;
-    
+    for (let i = 0; i < 9; i++) sum += parseInt(digits[i], 10) * (10 - i);
+    let rem = (sum * 10) % 11;
+    if (rem === 10 || rem === 11) rem = 0;
+    if (rem !== parseInt(digits[9], 10)) return false;
     sum = 0;
-    for (let i = 0; i < 10; i++) {
-      sum += parseInt(digits[i]) * (11 - i);
-    }
-    remainder = (sum * 10) % 11;
-    if (remainder === 10 || remainder === 11) remainder = 0;
-    if (remainder !== parseInt(digits[10])) return false;
-    
-    return true;
-  };
-
-  const handleCPFChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const formatted = formatCPF(e.target.value);
-    setFormData(prev => ({ ...prev, cpf: formatted }));
-    
-    // Clear CPF error when user starts typing
-    if (errors.cpf) {
-      setErrors(prev => ({ ...prev, cpf: '' }));
-    }
-  };
-
-  const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData(prev => ({ ...prev, password: e.target.value }));
-    
-    // Clear password error when user starts typing
-    if (errors.password || errors.general) {
-      setErrors(prev => ({ ...prev, password: '', general: '' }));
-    }
+    for (let i = 0; i < 10; i++) sum += parseInt(digits[i], 10) * (11 - i);
+    rem = (sum * 10) % 11;
+    if (rem === 10 || rem === 11) rem = 0;
+    return rem === parseInt(digits[10], 10);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
-    
-    // Validate CPF
+
     if (!validateCPF(formData.cpf)) {
       setErrors({ cpf: 'CPF inválido.' });
       return;
     }
-    
     if (!formData.password) {
       setErrors({ password: 'Senha é obrigatória.' });
       return;
     }
-    
+
     setIsLoading(true);
-    
     try {
       const cpfDigits = formData.cpf.replace(/\D/g, '');
-      console.log('Tentando login do afiliado com CPF:', cpfDigits.substring(0, 3) + '***');
-      
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       const response = await fetch('/api/affiliate/login', {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
-          cpf: cpfDigits,
-          password: formData.password
-        }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cpf: cpfDigits, password: formData.password }),
       });
-      
-      console.log('Response status:', response.status);
+
       const data = await response.json();
-      console.log('Response data:', data);
-      
       if (response.ok) {
         const token = data?.token;
-        console.log('TOKEN RECEBIDO NO LOGIN:', token);
         if (!token) {
           setErrors({ general: 'Falha ao receber token de sessão. Tente novamente.' });
-          setIsLoading(false);
           return;
         }
-        try {
-          localStorage.setItem('affiliate_token', token);
-          if (data?.affiliate) {
-            localStorage.setItem('affiliate_user', JSON.stringify(data.affiliate));
-          }
-        } catch {}
-        window.location.href = '/dashboard';
-      } else {
-        // Handle different error types
-        if (response.status === 401) {
-          setErrors({ general: 'CPF ou senha inválidos.' });
-        } else if (response.status === 403) {
-          setErrors({ general: 'Conta inativa. Contate o suporte.' });
-        } else if (response.status === 422) {
-          setErrors({ cpf: 'CPF inválido.' });
-        } else {
-          setErrors({ general: data.error || 'Erro ao fazer login. Tente novamente.' });
+        localStorage.setItem('affiliate_token', token);
+        if (data?.affiliate) {
+          localStorage.setItem('affiliate_user', JSON.stringify(data.affiliate));
         }
+        window.location.href = '/dashboard';
+      } else if (response.status === 401) {
+        setErrors({ general: 'CPF ou senha inválidos.' });
+      } else if (response.status === 403) {
+        setErrors({ general: 'Conta inativa ou aguardando confirmação do pagamento de adesão.' });
+      } else {
+        setErrors({ general: data.error || 'Erro ao fazer login. Tente novamente.' });
       }
-    } catch (error) {
-      console.error('Erro durante login:', error);
+    } catch {
       setErrors({ general: 'Erro de conexão. Tente novamente.' });
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleGoogleLogin = async () => {
-    try {
-      setIsLoading(true);
-      window.location.href = '/api/affiliate/oauth/google/start';
-    } catch (error) {
-      setErrors({ general: 'Erro ao iniciar login com Google.' });
-      setIsLoading(false);
-    }
-  };
-
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#001144] to-[#000011] flex items-center justify-center px-4">
-      <div className="max-w-md w-full">
-        {/* Back to home */}
-        <Link
-          to="/"
-          className="inline-flex items-center text-slate-300 hover:text-white mb-8 transition-colors group"
-        >
-          <ArrowLeft className="w-4 h-4 mr-2 group-hover:-translate-x-1 transition-transform" />
-          Voltar ao início
-        </Link>
+    <StoreLayout>
+      <div className="max-w-md mx-auto px-4 py-14 sm:py-20">
+        <div className="bg-white border border-[#E5E5E5] p-8 space-y-6">
+          <div className="text-center space-y-2">
+            <OrganoLogo variant="full" className="mx-auto mb-2" />
+            <h1 className="text-xl font-medium text-[#1A1A1A]">Acessar Escritório Virtual</h1>
+            <p className="text-xs text-[#767676]">Entre com seu CPF e senha de participante</p>
+          </div>
 
-        {/* Login Card */}
-        <div className="backdrop-blur-lg bg-white/5 rounded-3xl shadow-2xl p-8 border border-[#001144]/40 relative overflow-hidden">
-          {/* Glassmorphism overlay */}
-          <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent rounded-3xl pointer-events-none"></div>
-          
-          <div className="relative z-10">
-            {/* Header */}
-            <div className="text-center mb-8">
-              <img src="/cashmais-logo.png" alt="CashMais" className="h-16 w-auto mx-auto mb-2" />
-              <p className="text-slate-300 text-sm">
-                Acesso do Afiliado
-              </p>
+          {errors.general && (
+            <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errors.general}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-[#1A1A1A] mb-1">CPF</label>
+              <input
+                type="text"
+                value={formData.cpf}
+                onChange={(e) => {
+                  setFormData((p) => ({ ...p, cpf: formatCPF(e.target.value) }));
+                  if (errors.cpf) setErrors((p) => ({ ...p, cpf: '' }));
+                }}
+                placeholder="000.000.000-00"
+                className="organo-input"
+                required
+              />
+              {errors.cpf && <p className="text-xs text-red-600 mt-1">{errors.cpf}</p>}
             </div>
 
-            {/* Login Form */}
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* CPF Field */}
-              <div>
-                <label htmlFor="cpf" className="block text-sm font-medium text-white mb-2">
-                  CPF
-                </label>
+            <div>
+              <label className="block text-xs font-medium text-[#1A1A1A] mb-1">Senha</label>
+              <div className="relative">
                 <input
-                  type="text"
-                  id="cpf"
-                  value={formData.cpf}
-                  onChange={handleCPFChange}
-                  maxLength={14}
-                  placeholder="000.000.000-00"
-                  className={`w-full px-4 py-3 bg-white/10 border rounded-xl text-white placeholder-slate-400 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#70ff00] focus:border-[#70ff00] ${
-                    errors.cpf ? 'border-red-400' : 'border-white/20'
-                  }`}
+                  type={showPassword ? 'text' : 'password'}
+                  value={formData.password}
+                  onChange={(e) => {
+                    setFormData((p) => ({ ...p, password: e.target.value }));
+                    if (errors.password || errors.general) setErrors({});
+                  }}
+                  placeholder="Sua senha"
+                  className="organo-input pr-10"
+                  required
                 />
-                {errors.cpf && (
-                  <p className="mt-1 text-sm text-red-400">{errors.cpf}</p>
-                )}
-              </div>
-
-              {/* Password Field */}
-              <div>
-                <label htmlFor="password" className="block text-sm font-medium text-white mb-2">
-                  Senha
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    id="password"
-                    value={formData.password}
-                    onChange={handlePasswordChange}
-                    autoComplete="current-password"
-                    placeholder="Digite sua senha"
-                    className={`w-full px-4 py-3 pr-12 bg-white/10 border rounded-xl text-white placeholder-slate-400 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#70ff00] focus:border-[#70ff00] ${
-                      errors.password || errors.general ? 'border-red-400' : 'border-white/20'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
-                  >
-                    {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                  </button>
-                </div>
-                {errors.password && (
-                  <p className="mt-1 text-sm text-red-400">{errors.password}</p>
-                )}
-              </div>
-
-              {/* General Error Message */}
-              {errors.general && (
-                <div className="p-3 bg-red-500/10 border border-red-400/30 rounded-lg">
-                  <p className="text-sm text-red-400">{errors.general}</p>
-                </div>
-              )}
-
-              {/* Login Button */}
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full bg-[#70ff00] text-[#001144] font-semibold py-3 px-6 rounded-xl hover:scale-[1.02] hover:shadow-lg hover:shadow-[#70ff00]/25 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-              >
-                {isLoading ? 'Entrando...' : 'Entrar'}
-              </button>
-            </form>
-
-            
-
-            {/* Links */}
-            <div className="mt-6 space-y-3 text-center text-sm">
-              <div>
-                <span className="text-slate-400">Não tem conta? </span>
-                <Link
-                  to="/cadastro?ref=3FE737E4"
-                  className="text-[#70ff00] hover:text-[#50cc00] transition-colors font-medium"
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#767676] hover:text-[#1A1A1A]"
                 >
-                  Cadastre-se
-                </Link>
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
-              <div>
-                <Link
-                  to="/afiliado/recuperar-senha"
-                  className="text-[#70ff00] hover:text-[#50cc00] transition-colors"
-                >
-                  Esqueci minha senha
-                </Link>
-              </div>
+              {errors.password && <p className="text-xs text-red-600 mt-1">{errors.password}</p>}
             </div>
+
+            <div className="text-right">
+              <Link
+                to="/afiliado/recuperar-senha"
+                className="text-xs text-[#767676] hover:text-[#1F361D] underline"
+              >
+                Esqueci minha senha
+              </Link>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full h-11 organo-btn-primary text-xs uppercase tracking-wider"
+            >
+              {isLoading ? 'Entrando...' : 'Entrar'}
+            </button>
+          </form>
+
+          <div className="pt-4 border-t border-[#EFEFEF] text-center text-xs text-[#767676]">
+            Ainda não faz parte?{' '}
+            <Link to="/cadastro" className="text-[#1F361D] font-semibold underline">
+              Cadastre-se na Organo Conecta
+            </Link>
           </div>
         </div>
       </div>
-    </div>
+    </StoreLayout>
   );
 }
 

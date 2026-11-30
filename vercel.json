@@ -6,6 +6,10 @@
       "destination": "/api/debug-vars"
     },
     {
+      "source": "/api/organo/(.*)",
+      "destination": "/api/organo/$1"
+    },
+    {
       "source": "/api",
       "destination": "/api/proxy"
     },

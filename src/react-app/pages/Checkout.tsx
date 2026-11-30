@@ -1,0 +1,520 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import toast from 'react-hot-toast';
+import {
+  CheckCircle2,
+  Truck,
+  CreditCard,
+  QrCode,
+  ExternalLink,
+  ShieldCheck,
+} from 'lucide-react';
+import StoreLayout from '@/react-app/components/StoreLayout';
+import { useAuth } from '@/react-app/hooks/useAuth';
+import {
+  type OrganoCart,
+  fetchOrganoCart,
+  createOrganoOrder,
+} from '@/react-app/lib/organoCart';
+import { formatBRL } from '@/react-app/lib/organoCatalog';
+
+export default function Checkout() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+
+  const [cart, setCart] = useState<OrganoCart | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Dados cliente
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [cpf, setCpf] = useState('');
+  const [phone, setPhone] = useState('');
+
+  // Endereço
+  const [cep, setCep] = useState('');
+  const [street, setStreet] = useState('');
+  const [number, setNumber] = useState('');
+  const [complement, setComplement] = useState('');
+  const [neighborhood, setNeighborhood] = useState('');
+  const [city, setCity] = useState('');
+  const [stateUf, setStateUf] = useState('');
+  const [loadingCep, setLoadingCep] = useState(false);
+
+  // Frete & Pagamento
+  const [shippingMethod, setShippingMethod] = useState<'PAC' | 'SEDEX' | 'RETIRADA'>('PAC');
+  const [paymentMethod, setPaymentMethod] = useState<'pix' | 'credit_card'>('pix');
+
+  // Pedido criado
+  const [createdOrder, setCreatedOrder] = useState<{
+    id: number;
+    order_number: string;
+    total_amount: number;
+    mpInitPoint?: string | null;
+    mpMessage?: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    fetchOrganoCart()
+      .then((c) => {
+        setCart(c);
+        if (c.items.length === 0) {
+          toast.error('Seu carrinho está vazio.');
+          navigate('/carrinho');
+        }
+      })
+      .catch(() => navigate('/carrinho'))
+      .finally(() => setLoading(false));
+  }, [navigate]);
+
+  useEffect(() => {
+    if (user) {
+      if (user.full_name) setName((prev) => prev || user.full_name || '');
+      if (user.email) setEmail((prev) => prev || user.email || '');
+      if ((user as any).cpf) setCpf((prev) => prev || (user as any).cpf || '');
+      if ((user as any).phone) setPhone((prev) => prev || (user as any).phone || '');
+    }
+  }, [user]);
+
+  const handleCepBlur = async () => {
+    const digits = cep.replace(/\D/g, '');
+    if (digits.length !== 8) return;
+    setLoadingCep(true);
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+      const data = await res.json();
+      if (!data.erro) {
+        setStreet(data.logradouro || '');
+        setNeighborhood(data.bairro || '');
+        setCity(data.localidade || '');
+        setStateUf(data.uf || '');
+      }
+    } catch {
+      // ignora erro de rede do ViaCEP
+    } finally {
+      setLoadingCep(false);
+    }
+  };
+
+  const isSoutheast = ['SP', 'RJ', 'MG', 'ES'].includes(stateUf.toUpperCase());
+  const shippingCost =
+    shippingMethod === 'RETIRADA'
+      ? 0
+      : shippingMethod === 'SEDEX'
+        ? isSoutheast
+          ? 29.9
+          : 44.9
+        : isSoutheast
+          ? 18.9
+          : 26.9;
+
+  const totalAmount = (cart?.subtotal || 0) + shippingCost;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !email.trim()) {
+      toast.error('Preencha nome e e-mail.');
+      return;
+    }
+    if (shippingMethod !== 'RETIRADA' && (!cep.trim() || !street.trim() || !number.trim() || !city.trim())) {
+      toast.error('Preencha o endereço completo de entrega.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const order = await createOrganoOrder({
+        customer: { name: name.trim(), email: email.trim(), cpf: cpf.trim(), phone: phone.trim() },
+        shippingAddress: {
+          cep: cep.trim(),
+          street: street.trim(),
+          number: number.trim(),
+          complement: complement.trim(),
+          neighborhood: neighborhood.trim(),
+          city: city.trim(),
+          state: stateUf.trim().toUpperCase(),
+        },
+        shippingMethod,
+        shippingCost,
+        paymentMethod,
+      });
+
+      // Tenta criar preferência no Mercado Pago (se token configurado no servidor)
+      let mpInitPoint: string | null = null;
+      let mpMessage: string | null = null;
+      try {
+        const mpRes = await fetch('/api/organo/mercadopago', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            order_id: order.id,
+            order_number: order.order_number,
+            total_amount: order.total_amount,
+            customer_email: email.trim(),
+            customer_name: name.trim(),
+            origin: window.location.origin,
+          }),
+        });
+        if (mpRes.ok) {
+          const mpData = await mpRes.json();
+          mpInitPoint = mpData.init_point || mpData.sandbox_init_point || null;
+          mpMessage = mpData.message || null;
+        }
+      } catch {
+        // fallback gracioso quando em dev sem serverless MP
+      }
+
+      setCreatedOrder({
+        id: order.id,
+        order_number: order.order_number,
+        total_amount: order.total_amount,
+        mpInitPoint,
+        mpMessage,
+      });
+      toast.success(`Pedido ${order.order_number} criado com sucesso!`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao finalizar pedido.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <StoreLayout>
+        <div className="py-24 flex justify-center">
+          <div className="w-8 h-8 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
+        </div>
+      </StoreLayout>
+    );
+  }
+
+  if (createdOrder) {
+    return (
+      <StoreLayout>
+        <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-6">
+          <CheckCircle2 className="w-14 h-14 text-[#1F361D] mx-auto stroke-[1.5]" />
+          <div className="space-y-1">
+            <p className="text-[11px] uppercase tracking-[0.2em] text-[#6F8241] font-semibold">
+              Pedido Registrado
+            </p>
+            <h1 className="text-2xl font-medium text-[#1A1A1A]">
+              Pedido #{createdOrder.order_number}
+            </h1>
+            <p className="text-sm text-[#555555]">
+              Valor total: <strong className="text-[#1A1A1A]">{formatBRL(createdOrder.total_amount)}</strong>
+            </p>
+          </div>
+
+          {createdOrder.mpInitPoint ? (
+            <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] space-y-4">
+              <p className="text-xs text-[#4A4A4A]">
+                Clique abaixo para concluir o pagamento com segurança via <strong>Mercado Pago</strong> (PIX ou Cartão).
+              </p>
+              <a
+                href={createdOrder.mpInitPoint}
+                className="organo-btn-primary px-8 py-3.5 text-xs uppercase tracking-wider inline-flex items-center gap-2"
+              >
+                <span>Pagar com Mercado Pago</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
+          ) : (
+            <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] text-xs text-[#4A4A4A] space-y-2">
+              <p className="font-semibold text-[#1A1A1A]">Aguardando confirmação do pagamento</p>
+              <p>
+                {createdOrder.mpMessage ||
+                  'Seu pedido foi salvo no sistema. Assim que o pagamento for confirmado, ele será liberado automaticamente.'}
+              </p>
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            {user && (
+              <Link
+                to="/meus-pedidos"
+                className="organo-btn-forest px-6 py-3 text-xs uppercase tracking-wider"
+              >
+                Acompanhar Meus Pedidos
+              </Link>
+            )}
+            <Link
+              to="/produtos"
+              className="organo-btn-outline px-6 py-3 text-xs uppercase tracking-wider"
+            >
+              Voltar à Loja
+            </Link>
+          </div>
+        </div>
+      </StoreLayout>
+    );
+  }
+
+  return (
+    <StoreLayout>
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <h1 className="text-2xl sm:text-3xl font-medium text-[#1A1A1A] text-center mb-10">
+          Finalizar Compra
+        </h1>
+
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-10 items-start">
+          {/* Formulário Esquerda */}
+          <div className="lg:col-span-2 space-y-8">
+            {/* 1. Dados Pessoais */}
+            <div className="border border-[#E5E5E5] p-6 space-y-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#1A1A1A]">
+                1. Dados do Cliente
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1">Nome Completo *</label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">E-mail *</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="organo-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">CPF</label>
+                  <input
+                    type="text"
+                    value={cpf}
+                    onChange={(e) => setCpf(e.target.value)}
+                    placeholder="000.000.000-00"
+                    className="organo-input"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1">WhatsApp / Telefone</label>
+                  <input
+                    type="text"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="(11) 99999-9999"
+                    className="organo-input"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Endereço de Entrega */}
+            <div className="border border-[#E5E5E5] p-6 space-y-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#1A1A1A] flex items-center gap-2">
+                <Truck className="w-4 h-4 text-[#1F361D]" />
+                <span>2. Entrega e Endereço</span>
+              </h2>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                {(
+                  [
+                    { id: 'PAC', label: 'Correios PAC', price: isSoutheast ? 18.9 : 26.9, sub: '4 a 11 dias úteis' },
+                    { id: 'SEDEX', label: 'Correios SEDEX', price: isSoutheast ? 29.9 : 44.9, sub: '1 a 5 dias úteis' },
+                    { id: 'RETIRADA', label: 'Retirar na Unidade', price: 0, sub: 'Grátis' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setShippingMethod(opt.id)}
+                    className={`p-3 border text-left transition-colors ${
+                      shippingMethod === opt.id
+                        ? 'border-[#1F361D] bg-[#FAF9F6]'
+                        : 'border-[#E5E5E5] hover:border-[#999999]'
+                    }`}
+                  >
+                    <p className="font-semibold text-[#1A1A1A]">{opt.label}</p>
+                    <p className="text-[#767676] text-[11px]">{opt.sub}</p>
+                    <p className="font-semibold text-[#1F361D] mt-1">
+                      {opt.price === 0 ? 'Grátis' : formatBRL(opt.price)}
+                    </p>
+                  </button>
+                ))}
+              </div>
+
+              {shippingMethod !== 'RETIRADA' && (
+                <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 pt-2">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium mb-1">
+                      CEP * {loadingCep && <span className="text-[#6F8241]">(buscando...)</span>}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={cep}
+                      onChange={(e) => setCep(e.target.value)}
+                      onBlur={handleCepBlur}
+                      placeholder="00000-000"
+                      maxLength={9}
+                      className="organo-input"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-xs font-medium mb-1">Rua / Avenida *</label>
+                    <input
+                      type="text"
+                      required
+                      value={street}
+                      onChange={(e) => setStreet(e.target.value)}
+                      className="organo-input"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium mb-1">Número *</label>
+                    <input
+                      type="text"
+                      required
+                      value={number}
+                      onChange={(e) => setNumber(e.target.value)}
+                      className="organo-input"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium mb-1">Complemento</label>
+                    <input
+                      type="text"
+                      value={complement}
+                      onChange={(e) => setComplement(e.target.value)}
+                      className="organo-input"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium mb-1">Bairro *</label>
+                    <input
+                      type="text"
+                      required
+                      value={neighborhood}
+                      onChange={(e) => setNeighborhood(e.target.value)}
+                      className="organo-input"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-xs font-medium mb-1">Cidade *</label>
+                    <input
+                      type="text"
+                      required
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="organo-input"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium mb-1">UF *</label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={2}
+                      value={stateUf}
+                      onChange={(e) => setStateUf(e.target.value.toUpperCase())}
+                      placeholder="SP"
+                      className="organo-input uppercase"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 3. Pagamento (Mercado Pago) */}
+            <div className="border border-[#E5E5E5] p-6 space-y-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#1A1A1A]">
+                3. Pagamento (Mercado Pago)
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('pix')}
+                  className={`p-4 border text-left flex items-center gap-3 ${
+                    paymentMethod === 'pix'
+                      ? 'border-[#1F361D] bg-[#FAF9F6]'
+                      : 'border-[#E5E5E5]'
+                  }`}
+                >
+                  <QrCode className="w-5 h-5 text-[#1F361D]" />
+                  <div>
+                    <p className="font-semibold text-[#1A1A1A]">PIX</p>
+                    <p className="text-[#767676] text-[11px]">Aprovação instantânea</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('credit_card')}
+                  className={`p-4 border text-left flex items-center gap-3 ${
+                    paymentMethod === 'credit_card'
+                      ? 'border-[#1F361D] bg-[#FAF9F6]'
+                      : 'border-[#E5E5E5]'
+                  }`}
+                >
+                  <CreditCard className="w-5 h-5 text-[#1F361D]" />
+                  <div>
+                    <p className="font-semibold text-[#1A1A1A]">Cartão de Crédito</p>
+                    <p className="text-[#767676] text-[11px]">Parcelado via Mercado Pago</p>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Resumo Direita */}
+          <div className="bg-[#FAF9F6] border border-[#E5E5E5] p-6 space-y-5 sticky top-24">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-[#1A1A1A]">
+              Resumo
+            </h2>
+
+            <div className="divide-y divide-[#EAEAEA] text-xs">
+              {(cart?.items || []).map((item) => (
+                <div key={item.product_id} className="py-2.5 flex justify-between gap-2">
+                  <span className="text-[#333333]">
+                    {item.quantity}x {item.name}
+                  </span>
+                  <span className="font-medium text-[#1A1A1A] shrink-0">
+                    {formatBRL(item.line_total)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t border-[#E5E5E5] pt-3 space-y-2 text-xs">
+              <div className="flex justify-between text-[#555555]">
+                <span>Subtotal</span>
+                <span>{formatBRL(cart?.subtotal || 0)}</span>
+              </div>
+              <div className="flex justify-between text-[#555555]">
+                <span>Frete ({shippingMethod})</span>
+                <span>{shippingCost === 0 ? 'Grátis' : formatBRL(shippingCost)}</span>
+              </div>
+              <div className="flex justify-between text-base font-semibold text-[#1A1A1A] pt-2 border-t border-[#E5E5E5]">
+                <span>Total</span>
+                <span>{formatBRL(totalAmount)}</span>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full h-12 organo-btn-primary text-xs uppercase tracking-wider"
+            >
+              {submitting ? 'Processando pedido...' : 'Confirmar Pedido'}
+            </button>
+
+            <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#767676]">
+              <ShieldCheck className="w-4 h-4 text-[#1F361D]" />
+              <span>Ambiente seguro • Dados salvos no Supabase</span>
+            </div>
+          </div>
+        </form>
+      </div>
+    </StoreLayout>
+  );
+}

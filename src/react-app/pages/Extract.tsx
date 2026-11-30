@@ -1,215 +1,176 @@
-import { useEffect, useState } from "react";
-import Layout from "@/react-app/components/Layout";
-import { withAffiliateAuth } from "@/react-app/components/withAuth";
-import { useAffiliateAuth } from "@/react-app/hooks/useAuth";
-import { Receipt, TrendingUp, TrendingDown, Calendar, Filter } from "lucide-react";
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
+import toast from 'react-hot-toast';
+import { Receipt, RefreshCw } from 'lucide-react';
+import Layout from '@/react-app/components/Layout';
+import { useAffiliateAuth } from '@/react-app/hooks/useAuth';
+import {
+  type OrganoWalletEntry,
+  fetchWalletStatement,
+} from '@/react-app/lib/organoOffice';
+import { formatBRL } from '@/react-app/lib/organoCatalog';
 
-interface Transaction {
-  id: number;
-  company_name: string;
-  purchase_value: number;
-  cashback_value: number;
-  level_earned: number;
-  transaction_date: string;
-}
+const ENTRY_LABELS: Record<string, string> = {
+  referral_bonus: 'Comissão de Indicação',
+  network_commission: 'Comissão da Rede',
+  self_purchase_bonus: 'Benefício Compra Própria (Nível 0)',
+  career_product_bonus: 'Bônus Plano de Carreira',
+  withdrawal: 'Saque',
+  withdrawal_refund: 'Estorno de Saque',
+};
 
-function ExtractPage() {
-  const { user: affiliateUser } = useAffiliateAuth();
-  const [loading, setLoading] = useState(true);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
+  available: { label: 'Disponível', cls: 'bg-[#1F361D]/10 text-[#1F361D]' },
+  blocked: { label: 'Bloqueado (Mês)', cls: 'bg-amber-50 text-amber-800' },
+  pending_release: { label: 'Pendente Liberação', cls: 'bg-blue-50 text-blue-800' },
+  forfeited: { label: 'Expirado (Inativo)', cls: 'bg-red-50 text-red-700' },
+  paid: { label: 'Pago', cls: 'bg-emerald-50 text-emerald-800' },
+};
+
+export default function Extract() {
+  const navigate = useNavigate();
+  const { user, loading: authLoading } = useAffiliateAuth();
+  const [entries, setEntries] = useState<OrganoWalletEntry[]>([]);
   const [filter, setFilter] = useState('all');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (affiliateUser) {
-      fetchTransactions().finally(() => setLoading(false));
+    if (authLoading) return;
+    if (!user) {
+      navigate('/login');
+      return;
     }
-  }, [affiliateUser]);
+    loadEntries();
+  }, [user, authLoading, filter]);
 
-  
-
-  const fetchTransactions = async () => {
+  const loadEntries = async () => {
+    setLoading(true);
     try {
-      const response = await fetch('/api/transactions', {
-        credentials: 'include',
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setTransactions(data);
-      }
-    } catch (error) {
-      console.error('Error fetching transactions:', error);
+      const data = await fetchWalletStatement(filter, 200);
+      setEntries(data);
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao carregar extrato.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('pt-BR');
-  };
-
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('pt-BR', {
-      style: 'currency',
-      currency: 'BRL'
-    }).format(value);
-  };
-
-  const filteredTransactions = transactions.filter(transaction => {
-    if (filter === 'level1') return transaction.level_earned === 1;
-    if (filter === 'level2plus') return transaction.level_earned > 1;
-    return true;
-  });
-
-  const totalCashback = transactions.reduce((total, t) => total + t.cashback_value, 0);
-  const totalPurchases = transactions.reduce((total, t) => total + t.purchase_value, 0);
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-[#001144] to-[#000011] flex items-center justify-center">
-        <div className="animate-pulse">
-          <div className="w-8 h-8 bg-gradient-to-r from-[#70ff00] to-[#50cc00] rounded-lg"></div>
-        </div>
-      </div>
-    );
-  }
+  const filters = [
+    { id: 'all', label: 'Todas' },
+    { id: 'referral_bonus', label: 'Indicações (R$ 80)' },
+    { id: 'network_commission', label: 'Rede (10 Níveis)' },
+    { id: 'self_purchase_bonus', label: 'Compra Própria (Nível 0)' },
+    { id: 'career_product_bonus', label: 'Bônus Carreira' },
+  ];
 
   return (
     <Layout>
-      <div className="space-y-8">
-        <div>
-          <h1 className="text-3xl font-bold text-white mb-2">Extrato de Cashback</h1>
-          <p className="text-[#70ff00]">Histórico completo das suas transações e ganhos</p>
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E5E5E5] pb-5">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.2em] text-[#6F8241] font-semibold">
+              Transparência Financeira
+            </p>
+            <h1 className="text-2xl font-medium text-[#1A1A1A] mt-1">Extrato de Comissões</h1>
+            <p className="text-xs text-[#767676] mt-1">
+              Veja exatamente de onde veio cada ganho, qual produto gerou e em qual nível da rede.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadEntries}
+            disabled={loading}
+            className="organo-btn-outline px-3.5 py-2 text-xs inline-flex items-center gap-1.5 self-start"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Atualizar</span>
+          </button>
         </div>
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white/5 backdrop-blur-md border border-[#001144]/40 rounded-3xl p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-white font-medium">Total em Cashback</h3>
-              <TrendingUp className="w-5 h-5 text-[#70ff00]" />
-            </div>
-            <p className="text-3xl font-bold text-white">{formatCurrency(totalCashback)}</p>
-            <p className="text-sm text-[#70ff00]/80 mt-2">Todos os períodos</p>
-          </div>
-
-          <div className="bg-white/5 backdrop-blur-md border border-[#001144]/40 rounded-3xl p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-white font-medium">Volume de Compras</h3>
-              <Receipt className="w-5 h-5 text-[#70ff00]" />
-            </div>
-            <p className="text-3xl font-bold text-white">{formatCurrency(totalPurchases)}</p>
-            <p className="text-sm text-[#70ff00]/80 mt-2">Gerou {formatCurrency(totalCashback)}</p>
-          </div>
-
-          <div className="bg-white/5 backdrop-blur-md border border-[#001144]/40 rounded-3xl p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-white font-medium">Transações</h3>
-              <Calendar className="w-5 h-5 text-[#70ff00]" />
-            </div>
-            <p className="text-3xl font-bold text-white">{transactions.length}</p>
-            <p className="text-sm text-[#70ff00]/80 mt-2">Total de operações</p>
-          </div>
+        {/* Filtros */}
+        <div className="flex flex-wrap gap-2">
+          {filters.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className={`px-3.5 py-2 text-xs border transition-colors ${
+                filter === f.id
+                  ? 'bg-[#1F361D] text-white border-[#1F361D]'
+                  : 'bg-white text-[#4A4A4A] border-[#E5E5E5] hover:border-[#1A1A1A]'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
 
-        {/* Filters */}
-        <div className="bg-gray-800 rounded-xl p-6 border border-gray-700">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold text-white flex items-center">
-              <Filter className="w-5 h-5 text-gray-400 mr-2" />
-              Filtros
-            </h2>
-          </div>
-          
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => setFilter('all')}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                filter === 'all'
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-              }`}
-            >
-              Todas as Transações
-            </button>
-            <button
-              onClick={() => setFilter('level1')}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                filter === 'level1'
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-              }`}
-            >
-              Nível 1 (Direto)
-            </button>
-            <button
-              onClick={() => setFilter('level2plus')}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                filter === 'level2plus'
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-              }`}
-            >
-              Níveis 2+ (Rede)
-            </button>
-          </div>
-        </div>
-
-        {/* Transactions List */}
-        <div className="bg-gray-800 rounded-xl border border-gray-700">
-          <div className="p-6 border-b border-gray-700">
-            <h2 className="text-xl font-semibold text-white">
-              Histórico de Transações ({filteredTransactions.length})
-            </h2>
-          </div>
-          
-          {filteredTransactions.length === 0 ? (
-            <div className="p-8 text-center">
-              <Receipt className="w-12 h-12 text-gray-500 mx-auto mb-4" />
-              <h3 className="text-lg font-medium text-gray-300 mb-2">
-                Nenhuma transação encontrada
-              </h3>
-              <p className="text-gray-500">
-                {filter === 'all' 
-                  ? 'Você ainda não possui transações registradas.'
-                  : 'Nenhuma transação encontrada para este filtro.'
-                }
+        {/* Tabela */}
+        <div className="bg-white border border-[#E5E5E5]">
+          {loading ? (
+            <div className="p-16 flex justify-center">
+              <div className="w-7 h-7 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
+            </div>
+          ) : entries.length === 0 ? (
+            <div className="p-14 text-center space-y-2">
+              <Receipt className="w-10 h-10 text-[#BDBDBD] mx-auto" />
+              <p className="text-sm font-medium text-[#1A1A1A]">Nenhuma movimentação encontrada</p>
+              <p className="text-xs text-[#767676]">
+                Suas comissões de indicação, compras próprias e ganhos de rede aparecerão aqui.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-gray-700">
-              {filteredTransactions.map((transaction) => (
-                <div key={transaction.id} className="p-5 sm:p-6 hover:bg-gray-700/30 transition-colors">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex-1">
-                      <h3 className="text-white font-medium text-base sm:text-lg">{transaction.company_name}</h3>
-                      <div className="flex flex-wrap items-center gap-2 mt-1">
-                         <span className="text-gray-400 text-xs sm:text-sm">
-                          {formatDate(transaction.transaction_date)}
+            <div className="divide-y divide-[#F0F0F0]">
+              {entries.map((entry) => {
+                const st = STATUS_LABELS[entry.status] || {
+                  label: entry.status,
+                  cls: 'bg-gray-100 text-gray-700',
+                };
+                return (
+                  <div
+                    key={entry.id}
+                    className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF9F6]/60"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-semibold text-[#1A1A1A]">
+                          {ENTRY_LABELS[entry.entry_type] || entry.entry_type}
                         </span>
-                        <span className="w-1 h-1 bg-gray-600 rounded-full hidden sm:block"></span>
-                        <span className="px-2 py-0.5 bg-white/5 text-gray-400 text-[10px] sm:text-xs rounded border border-white/10 uppercase tracking-wider">
-                          Nível {transaction.level_earned}
+                        {entry.source_level !== null && entry.source_level > 0 && (
+                          <span className="text-[10px] px-2 py-0.5 bg-[#FAF9F6] border border-[#E5E5E5] text-[#4A4A4A]">
+                            {entry.source_level}º nível
+                          </span>
+                        )}
+                        <span className={`text-[10px] px-2 py-0.5 font-medium ${st.cls}`}>
+                          {st.label}
                         </span>
                       </div>
+                      <p className="text-xs text-[#4A4A4A]">
+                        {entry.description || entry.source_product_name || 'Lançamento financeiro'}
+                      </p>
+                      <p className="text-[11px] text-[#767676]">
+                        {new Date(entry.created_at).toLocaleString('pt-BR')} • Competência {entry.reference_month}
+                        {entry.source_affiliate_name ? ` • Origem: ${entry.source_affiliate_name}` : ''}
+                      </p>
                     </div>
-                    
-                    <div className="flex items-center justify-between sm:justify-end sm:space-x-8 border-t sm:border-t-0 border-white/5 pt-3 sm:pt-0">
-                      <div className="text-left sm:text-right">
-                        <p className="text-gray-500 text-[10px] sm:text-xs uppercase font-bold tracking-widest">Compra</p>
-                        <p className="text-gray-300 font-medium text-sm sm:text-base">{formatCurrency(transaction.purchase_value)}</p>
-                      </div>
-                      
-                      <div className="hidden sm:block">
-                         <TrendingDown className="w-4 h-4 text-gray-600" />
-                      </div>
-                      
-                      <div className="text-right">
-                        <p className="text-[#70ff00] text-[10px] sm:text-xs uppercase font-bold tracking-widest">Cashback</p>
-                        <p className="text-[#70ff00] font-bold text-base sm:text-lg">{formatCurrency(transaction.cashback_value)}</p>
-                      </div>
+
+                    <div className="text-left sm:text-right shrink-0">
+                      <p
+                        className={`text-base font-semibold ${
+                          entry.status === 'forfeited'
+                            ? 'text-[#999999] line-through'
+                            : entry.amount < 0
+                              ? 'text-red-600'
+                              : 'text-[#1F361D]'
+                        }`}
+                      >
+                        {entry.amount >= 0 ? '+' : ''}
+                        {formatBRL(entry.amount)}
+                      </p>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -217,5 +178,3 @@ function ExtractPage() {
     </Layout>
   );
 }
-
-export default withAffiliateAuth(ExtractPage);

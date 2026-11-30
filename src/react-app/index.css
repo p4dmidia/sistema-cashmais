@@ -1,13 +1,48 @@
-@import "leaflet/dist/leaflet.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  font-family: 'Montserrat', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: #1A1A1A;
+  background-color: #FFFFFF;
+}
+
+@layer base {
+  body {
+    background-color: #FFFFFF;
+    color: #1A1A1A;
+    font-family: 'Montserrat', system-ui, -apple-system, sans-serif;
+  }
 }
 
 @layer components {
+  /* Organo Conecta Design System */
+  .organo-btn-primary {
+    @apply bg-[#8C8356] hover:bg-[#787046] text-white font-medium transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .organo-btn-forest {
+    @apply bg-[#1F361D] hover:bg-[#152614] text-white font-medium transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .organo-btn-outline {
+    @apply bg-white border border-[#E5E5E5] hover:border-[#1A1A1A] text-[#1A1A1A] font-medium transition-colors duration-200;
+  }
+
+  .organo-card {
+    @apply bg-white border border-[#E5E5E5] rounded-lg;
+  }
+
+  .organo-input {
+    @apply w-full bg-white border border-[#DCDCDC] px-3.5 py-2.5 text-sm text-[#1A1A1A] placeholder-[#8A8A8A] focus:outline-none focus:border-[#1F361D] transition-colors;
+  }
+
+  .organo-editorial {
+    font-family: 'Lora', Georgia, serif;
+  }
+
+  /* Legacy CashMais utility classes preserved until Etapa 8/9 migration completes */
   .glass-card {
     @apply bg-white/5 backdrop-blur-md border border-white/10 shadow-[0_8px_32px_0_rgba(0,0,0,0.37)];
   }

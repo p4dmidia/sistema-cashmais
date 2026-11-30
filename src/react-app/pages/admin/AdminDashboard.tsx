@@ -1,487 +1,238 @@
-import { useState, useEffect } from 'react';
-import { 
-  Users, 
-  Building2, 
-  CreditCard, 
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import {
+  ShoppingBag,
+  Package,
+  CreditCard,
+  Award,
+  CalendarCheck,
+  Settings,
+  RefreshCw,
+  ArrowRight,
   DollarSign,
-  Activity,
-  TrendingUp,
-  BarChart3,
-  MessageSquare,
-  ShieldCheck
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  Legend, 
-  ResponsiveContainer, 
-  LineChart, 
-  Line, 
-  PieChart, 
-  Pie, 
-  Cell, 
-  AreaChart, 
-  Area 
-} from 'recharts';
 import WithAdminAuth from './withAdminAuth';
+import { fetchAdminProducts, formatBRL } from '@/react-app/lib/organoCatalog';
+import { fetchAdminOrganoOrders, type OrganoOrder } from '@/react-app/lib/organoCart';
+import {
+  fetchAdminOrganoWithdrawals,
+  fetchAdminOrganoAwards,
+} from '@/react-app/lib/organoOffice';
 
-interface Stats {
-  totalAffiliates: number;
-  totalCompanies: number;
-  pendingWithdrawals: {
-    count: number;
-    totalAmount: number;
-  };
-  cashbackThisMonth: number;
-  affiliatesCommissionsMonth?: number;
-  companyReceivableMonth?: number;
-  verifiedCompanies: number;
-  pendingReviews: number;
-}
-
-interface Purchase {
-  id: number;
-  company_name: string;
-  customer_cpf: string;
-  purchase_value: number;
-  cashback_generated: number;
-  purchase_date: string;
-}
-
-interface ChartData {
-  monthlyStats: {
-    month: string;
-    purchases: number;
-    cashback: number;
-    companies: number;
-    affiliates: number;
-  }[];
-  statusDistribution: {
-    name: string;
-    value: number;
-    color: string;
-  }[];
-  weeklyGrowth: {
-    day: string;
-    newAffiliates: number;
-    newCompanies: number;
-    totalPurchases: number;
-  }[];
-}
-
-function AdminDashboard() {
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [purchases, setPurchases] = useState<Purchase[]>([]);
-  const [chartData, setChartData] = useState<ChartData | null>(null);
+function AdminDashboardContent() {
   const [loading, setLoading] = useState(true);
+  const [recentOrders, setRecentOrders] = useState<OrganoOrder[]>([]);
+  const [metrics, setMetrics] = useState({
+    totalRevenuePaid: 0,
+    ordersAwaitingPayment: 0,
+    totalOrders: 0,
+    activeProducts: 0,
+    starterKitProducts: 0,
+    pendingWithdrawalsCount: 0,
+    pendingWithdrawalsAmount: 0,
+    pendingAwardsCount: 0,
+  });
 
   useEffect(() => {
-    loadData();
+    loadDashboard();
   }, []);
 
-  const loadData = async () => {
+  const loadDashboard = async () => {
+    setLoading(true);
     try {
-      const [statsResponse, chartsResponse] = await Promise.all([
-        fetch('/api/admin/dashboard/stats', { credentials: 'include' }),
-        fetch('/api/admin/dashboard/charts', { credentials: 'include' })
+      const [orders, products, withdrawals, awards] = await Promise.all([
+        fetchAdminOrganoOrders('all', '').catch(() => []),
+        fetchAdminProducts().catch(() => []),
+        fetchAdminOrganoWithdrawals('pending').catch(() => []),
+        fetchAdminOrganoAwards('pending').catch(() => []),
       ]);
 
-      if (statsResponse.ok) {
-        const data = await statsResponse.json();
-        setStats(data.stats);
-        setPurchases(data.recentPurchases || []);
-      }
+      const paidOrders = orders.filter((o) => o.payment_status === 'approved');
+      const totalRevenuePaid = paidOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+      const ordersAwaitingPayment = orders.filter((o) => o.status === 'awaiting_payment').length;
+      const pendingWithdrawalsAmount = withdrawals.reduce(
+        (s, w) => s + Number(w.amount_requested || 0),
+        0
+      );
 
-      if (chartsResponse.ok) {
-        const chartData = await chartsResponse.json();
-        setChartData(chartData);
-      }
-    } catch (error) {
-      console.error('Error loading data:', error);
+      setMetrics({
+        totalRevenuePaid,
+        ordersAwaitingPayment,
+        totalOrders: orders.length,
+        activeProducts: products.filter((p) => p.is_active).length,
+        starterKitProducts: products.filter((p) => p.is_active && p.is_starter_kit_eligible).length,
+        pendingWithdrawalsCount: withdrawals.length,
+        pendingWithdrawalsAmount,
+        pendingAwardsCount: awards.length,
+      });
+      setRecentOrders(orders.slice(0, 8));
     } finally {
       setLoading(false);
     }
   };
 
-  const formatMoney = (amount: number) => {
-    return new Intl.NumberFormat('pt-BR', {
-      style: 'currency',
-      currency: 'BRL'
-    }).format(amount);
-  };
-
-  const formatDateBR = (dateStr: string) => {
-    return new Date(dateStr).toLocaleDateString('pt-BR');
-  };
-
-  const statsCards = [
-    {
-      title: 'Total Afiliados',
-      value: stats?.totalAffiliates || 0,
-      icon: Users,
-      gradient: 'from-blue-500 to-cyan-500'
-    },
-    {
-      title: 'Empresas Ativas',
-      value: stats?.totalCompanies || 0,
-      icon: Building2,
-      gradient: 'from-purple-500 to-pink-500'
-    },
-    {
-      title: 'Saques Pendentes',
-      value: stats?.pendingWithdrawals.count || 0,
-      icon: CreditCard,
-      gradient: 'from-orange-500 to-red-500',
-      subtitle: formatMoney(stats?.pendingWithdrawals.totalAmount || 0)
-    },
-    {
-      title: 'Cashback do Mês',
-      value: formatMoney(stats?.cashbackThisMonth || 0),
-      icon: DollarSign,
-      gradient: 'from-emerald-500 to-teal-500'
-    },
-    {
-      title: 'Repasse aos Afiliados (Mês)',
-      value: formatMoney(stats?.affiliatesCommissionsMonth || 0),
-      icon: TrendingUp,
-      gradient: 'from-indigo-500 to-purple-500'
-    },
-    {
-      title: 'Recebível da Empresa (Mês)',
-      value: formatMoney(stats?.companyReceivableMonth || 0),
-      icon: BarChart3,
-      gradient: 'from-yellow-500 to-amber-500'
-    },
-    {
-      title: 'Empresas Verificadas',
-      value: stats?.verifiedCompanies || 0,
-      icon: ShieldCheck,
-      gradient: 'from-[#70ff00] to-[#50cc00]'
-    },
-    {
-      title: 'Total de Avaliações',
-      value: stats?.pendingReviews || 0,
-      icon: MessageSquare,
-      gradient: 'from-blue-400 to-indigo-600'
-    }
-  ];
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-[#001144] to-[#000011] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white"></div>
-      </div>
-    );
-  }
-
   return (
-    <AdminLayout>
-      <div>
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-white mb-1">
-            Painel Administrativo
-          </h1>
-          <p className="text-slate-400">
-            Visão geral do sistema
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          {statsCards.map((card, idx) => (
-            <div
-              key={idx}
-              className="bg-slate-800/40 backdrop-blur-sm rounded-xl border border-slate-700/50 p-6 hover:bg-slate-800/60 transition-all"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <div className={`bg-gradient-to-br ${card.gradient} rounded-lg p-3 shadow-lg`}>
-                  <card.icon className="w-6 h-6 text-white" />
-                </div>
-                <Activity className="w-5 h-5 text-slate-500" />
-              </div>
-              <div>
-                <h3 className="text-2xl font-bold text-white mb-1">
-                  {typeof card.value === 'number' && card.value < 1000 
-                    ? card.value 
-                    : card.value}
-                </h3>
-                {card.subtitle && (
-                  <p className="text-sm text-slate-400 mb-1">{card.subtitle}</p>
-                )}
-                <p className="text-sm text-slate-500">{card.title}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Charts Section */}
-        {chartData && (
-          <div className="space-y-8 mb-8">
-            <div className="flex items-center space-x-2 mb-6">
-              <BarChart3 className="w-6 h-6 text-green-400" />
-              <h2 className="text-xl font-semibold text-white">Visão Geral do Negócio</h2>
-            </div>
-
-            {/* Monthly Performance and Status Distribution */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Monthly Stats Chart */}
-              <div className="bg-slate-800/40 backdrop-blur-sm rounded-xl border border-slate-700/50 p-6">
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
-                  <TrendingUp className="w-5 h-5 text-green-400 mr-2" />
-                  Performance Mensal
-                </h3>
-                <div className="h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData.monthlyStats}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                      <XAxis 
-                        dataKey="month" 
-                        stroke="#9ca3af" 
-                        fontSize={12}
-                      />
-                      <YAxis stroke="#9ca3af" fontSize={12} />
-                      <Tooltip 
-                        contentStyle={{
-                          backgroundColor: '#1f2937',
-                          border: '1px solid #374151',
-                          borderRadius: '8px',
-                          color: '#fff'
-                        }}
-                        formatter={(value, name) => [
-                          name === 'cashback' ? formatMoney(Number(value)) : value,
-                          name === 'purchases' ? 'Compras' : 
-                          name === 'cashback' ? 'Cashback' :
-                          name === 'companies' ? 'Empresas' : 'Afiliados'
-                        ]}
-                      />
-                      <Legend 
-                        wrapperStyle={{ color: '#9ca3af' }}
-                        formatter={(value) => 
-                          value === 'purchases' ? 'Compras' :
-                          value === 'cashback' ? 'Cashback (R$)' :
-                          value === 'companies' ? 'Empresas' : 'Afiliados'
-                        }
-                      />
-                      <Bar dataKey="purchases" fill="#3b82f6" name="purchases" />
-                      <Bar dataKey="cashback" fill="#10b981" name="cashback" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              {/* Status Distribution Pie Chart */}
-              <div className="bg-slate-800/40 backdrop-blur-sm rounded-xl border border-slate-700/50 p-6">
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
-                  <Activity className="w-5 h-5 text-blue-400 mr-2" />
-                  Distribuição Atual
-                </h3>
-                <div className="h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={chartData.statusDistribution}
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={80}
-                        dataKey="value"
-                        label={({ name, value }) => `${name}: ${value}`}
-                        labelLine={false}
-                      >
-                        {chartData.statusDistribution.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={entry.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip 
-                        contentStyle={{
-                          backgroundColor: '#1f2937',
-                          border: '1px solid #374151',
-                          borderRadius: '8px',
-                          color: '#fff'
-                        }}
-                      />
-                      <Legend wrapperStyle={{ color: '#9ca3af' }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-
-            {/* Weekly Growth and Cashback Trend */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Weekly Growth Chart */}
-              <div className="bg-slate-800/40 backdrop-blur-sm rounded-xl border border-slate-700/50 p-6">
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
-                  <Users className="w-5 h-5 text-purple-400 mr-2" />
-                  Crescimento Semanal
-                </h3>
-                <div className="h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData.weeklyGrowth}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                      <XAxis 
-                        dataKey="day" 
-                        stroke="#9ca3af" 
-                        fontSize={12}
-                      />
-                      <YAxis stroke="#9ca3af" fontSize={12} />
-                      <Tooltip 
-                        contentStyle={{
-                          backgroundColor: '#1f2937',
-                          border: '1px solid #374151',
-                          borderRadius: '8px',
-                          color: '#fff'
-                        }}
-                        formatter={(value, name) => [
-                          value,
-                          name === 'newAffiliates' ? 'Novos Afiliados' :
-                          name === 'newCompanies' ? 'Novas Empresas' : 'Total Compras'
-                        ]}
-                      />
-                      <Legend 
-                        wrapperStyle={{ color: '#9ca3af' }}
-                        formatter={(value) => 
-                          value === 'newAffiliates' ? 'Novos Afiliados' :
-                          value === 'newCompanies' ? 'Novas Empresas' : 'Total Compras'
-                        }
-                      />
-                      <Line 
-                        type="monotone" 
-                        dataKey="newAffiliates" 
-                        stroke="#8b5cf6" 
-                        strokeWidth={3}
-                        dot={{ fill: '#8b5cf6', strokeWidth: 2, r: 4 }}
-                        name="newAffiliates"
-                      />
-                      <Line 
-                        type="monotone" 
-                        dataKey="newCompanies" 
-                        stroke="#f59e0b" 
-                        strokeWidth={3}
-                        dot={{ fill: '#f59e0b', strokeWidth: 2, r: 4 }}
-                        name="newCompanies"
-                      />
-                      <Line 
-                        type="monotone" 
-                        dataKey="totalPurchases" 
-                        stroke="#06b6d4" 
-                        strokeWidth={3}
-                        dot={{ fill: '#06b6d4', strokeWidth: 2, r: 4 }}
-                        name="totalPurchases"
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              {/* Cashback Trend Area Chart */}
-              <div className="bg-slate-800/40 backdrop-blur-sm rounded-xl border border-slate-700/50 p-6">
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
-                  <DollarSign className="w-5 h-5 text-emerald-400 mr-2" />
-                  Evolução do Cashback
-                </h3>
-                <div className="h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartData.monthlyStats}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                      <XAxis 
-                        dataKey="month" 
-                        stroke="#9ca3af" 
-                        fontSize={12}
-                      />
-                      <YAxis stroke="#9ca3af" fontSize={12} />
-                      <Tooltip 
-                        contentStyle={{
-                          backgroundColor: '#1f2937',
-                          border: '1px solid #374151',
-                          borderRadius: '8px',
-                          color: '#fff'
-                        }}
-                        formatter={(value) => [formatMoney(Number(value)), 'Cashback Gerado']}
-                      />
-                      <Area 
-                        type="monotone" 
-                        dataKey="cashback" 
-                        stroke="#10b981" 
-                        fill="#10b98120" 
-                        strokeWidth={3}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
+    <AdminLayout theme="organo">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E5E5E5] pb-5">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.2em] text-[#6F8241] font-semibold">
+              Painel Executivo
+            </p>
+            <h1 className="text-2xl font-semibold text-[#1A1A1A] mt-1">
+              Dashboard Organo Conecta
+            </h1>
+            <p className="text-sm text-[#767676] mt-1">
+              Visão em tempo real do e-commerce, adesões, saques e premiações 7 Estrelas.
+            </p>
           </div>
-        )}
-
-        <div className="bg-slate-800/40 backdrop-blur-sm rounded-xl border border-slate-700/50 p-6">
-          <h2 className="text-xl font-semibold text-white mb-6">
-            Compras Recentes
-          </h2>
-
-          {purchases.length === 0 ? (
-            <div className="text-center py-12">
-              <p className="text-slate-400">Nenhuma compra encontrada</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-slate-700">
-                    <th className="text-left py-3 px-2 text-sm font-medium text-slate-400">
-                      Empresa
-                    </th>
-                    <th className="text-left py-3 px-2 text-sm font-medium text-slate-400">
-                      Cliente
-                    </th>
-                    <th className="text-left py-3 px-2 text-sm font-medium text-slate-400">
-                      Valor
-                    </th>
-                    <th className="text-left py-3 px-2 text-sm font-medium text-slate-400">
-                      Cashback
-                    </th>
-                    <th className="text-left py-3 px-2 text-sm font-medium text-slate-400">
-                      Data
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {purchases.map((p) => (
-                    <tr key={p.id} className="border-b border-slate-700/50 hover:bg-slate-700/20">
-                      <td className="py-3 px-2 text-sm text-white">
-                        {p.company_name}
-                      </td>
-                      <td className="py-3 px-2 text-sm text-slate-300">
-                        {p.customer_cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.***.***-$4')}
-                      </td>
-                      <td className="py-3 px-2 text-sm text-white font-medium">
-                        {formatMoney(p.purchase_value)}
-                      </td>
-                      <td className="py-3 px-2 text-sm text-emerald-400 font-medium">
-                        {formatMoney(p.cashback_generated)}
-                      </td>
-                      <td className="py-3 px-2 text-sm text-slate-300">
-                        {formatDateBR(p.purchase_date)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={loadDashboard}
+            disabled={loading}
+            className="organo-btn-outline px-3.5 py-2 text-xs inline-flex items-center gap-1.5 self-start"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Atualizar</span>
+          </button>
         </div>
+
+        {loading ? (
+          <div className="bg-white border border-[#E5E5E5] p-16 flex justify-center">
+            <div className="w-7 h-7 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : (
+          <>
+            {/* KPIs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-[#1F361D] text-white p-5">
+                <div className="flex items-center justify-between text-white/75 text-[11px] uppercase tracking-wider">
+                  <span>Receita Confirmada</span>
+                  <DollarSign className="w-4 h-4" />
+                </div>
+                <p className="text-2xl font-semibold mt-2">
+                  {formatBRL(metrics.totalRevenuePaid)}
+                </p>
+                <p className="text-[11px] text-white/75 mt-1">
+                  {metrics.totalOrders} pedidos ({metrics.ordersAwaitingPayment} aguardando)
+                </p>
+              </div>
+
+              <div className="bg-white border border-[#E5E5E5] p-5">
+                <div className="flex items-center justify-between text-[#767676] text-[11px] uppercase tracking-wider">
+                  <span>Catálogo Ativo</span>
+                  <Package className="w-4 h-4 text-[#1F361D]" />
+                </div>
+                <p className="text-2xl font-semibold text-[#1A1A1A] mt-2">
+                  {metrics.activeProducts} produtos
+                </p>
+                <p className="text-[11px] text-[#767676] mt-1">
+                  {metrics.starterKitProducts} elegíveis no Kit R$ 200
+                </p>
+              </div>
+
+              <div className="bg-white border border-[#E5E5E5] p-5">
+                <div className="flex items-center justify-between text-[#767676] text-[11px] uppercase tracking-wider">
+                  <span>Saques Pendentes</span>
+                  <CreditCard className="w-4 h-4 text-amber-600" />
+                </div>
+                <p className="text-2xl font-semibold text-[#1A1A1A] mt-2">
+                  {formatBRL(metrics.pendingWithdrawalsAmount)}
+                </p>
+                <p className="text-[11px] text-[#767676] mt-1">
+                  {metrics.pendingWithdrawalsCount} solicitação(ões) pendente(s)
+                </p>
+              </div>
+
+              <div className="bg-white border border-[#E5E5E5] p-5">
+                <div className="flex items-center justify-between text-[#767676] text-[11px] uppercase tracking-wider">
+                  <span>Prêmios 7★ Pendentes</span>
+                  <Award className="w-4 h-4 text-[#8C8356]" />
+                </div>
+                <p className="text-2xl font-semibold text-[#8C8356] mt-2">
+                  {metrics.pendingAwardsCount}
+                </p>
+                <p className="text-[11px] text-[#767676] mt-1">Aguardando entrega física</p>
+              </div>
+            </div>
+
+            {/* Atalhos rápidos */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <Link to="/admin/produtos" className="bg-white border border-[#E5E5E5] hover:border-[#1F361D] p-4 flex items-center gap-3">
+                <Package className="w-4 h-4 text-[#1F361D]" />
+                <span className="font-medium">Gerenciar Produtos</span>
+              </Link>
+              <Link to="/admin/pedidos" className="bg-white border border-[#E5E5E5] hover:border-[#1F361D] p-4 flex items-center gap-3">
+                <ShoppingBag className="w-4 h-4 text-[#1F361D]" />
+                <span className="font-medium">Pedidos & Pagamentos</span>
+              </Link>
+              <Link to="/admin/fechamento" className="bg-white border border-[#E5E5E5] hover:border-[#1F361D] p-4 flex items-center gap-3">
+                <CalendarCheck className="w-4 h-4 text-[#1F361D]" />
+                <span className="font-medium">Fechamento Mensal</span>
+              </Link>
+              <Link to="/admin/settings" className="bg-white border border-[#E5E5E5] hover:border-[#1F361D] p-4 flex items-center gap-3">
+                <Settings className="w-4 h-4 text-[#8C8356]" />
+                <span className="font-medium">Regras da Matriz</span>
+              </Link>
+            </div>
+
+            {/* Últimos Pedidos */}
+            <div className="bg-white border border-[#E5E5E5]">
+              <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#1A1A1A]">Últimos Pedidos</h2>
+                <Link
+                  to="/admin/pedidos"
+                  className="text-xs text-[#1F361D] hover:underline inline-flex items-center gap-1"
+                >
+                  <span>Ver todos</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+
+              {recentOrders.length === 0 ? (
+                <div className="p-10 text-center text-xs text-[#767676]">
+                  Nenhum pedido registrado ainda.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#F0F0F0] text-xs">
+                  {recentOrders.map((o) => (
+                    <div key={o.id} className="px-6 py-3.5 flex items-center justify-between gap-4">
+                      <div>
+                        <p className="font-semibold text-[#1A1A1A]">
+                          #{o.order_number} — {o.customer_name}
+                        </p>
+                        <p className="text-[11px] text-[#767676]">
+                          {o.order_type === 'registration_kit' ? 'Kit Cadastro' : 'Loja'} •{' '}
+                          {new Date(o.created_at).toLocaleString('pt-BR')}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-semibold text-[#1A1A1A]">{formatBRL(o.total_amount)}</p>
+                        <span
+                          className={`text-[10px] uppercase font-medium ${
+                            o.payment_status === 'approved' ? 'text-[#1F361D]' : 'text-amber-700'
+                          }`}
+                        >
+                          {o.payment_status === 'approved' ? 'Pago' : 'Pendente'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </AdminLayout>
   );
 }
 
-export default function ProtectedAdminDashboard() {
+export default function AdminDashboard() {
   return (
     <WithAdminAuth>
-      <AdminDashboard />
+      <AdminDashboardContent />
     </WithAdminAuth>
   );
 }

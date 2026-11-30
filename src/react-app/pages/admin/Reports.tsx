@@ -152,7 +152,12 @@ export default function Reports() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setModalMessage(data.error || 'Erro ao gerar boleto');
+        let errMsg = data.error || 'Erro ao gerar boleto';
+        if (data.details?.error_messages) {
+          const detailsStr = data.details.error_messages.map((m: any) => m.description).join(', ');
+          errMsg += `: ${detailsStr}`;
+        }
+        setModalMessage(errMsg);
         setBoletoLink(null);
       } else {
         setModalMessage('Boleto Gerado!');

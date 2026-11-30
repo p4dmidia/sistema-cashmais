@@ -1,40 +1,42 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { 
-  LayoutDashboard, 
-  CreditCard, 
-  Users, 
-  Building2, 
-  BarChart3, 
-  Settings, 
+import {
+  LayoutDashboard,
+  CreditCard,
+  Users,
+  BarChart3,
+  Settings,
   LogOut,
-  Shield,
   Menu,
   X,
-  User,
-  Tag,
-  MessageSquare,
-  PlayCircle
+  PlayCircle,
+  ExternalLink,
+  Package,
+  Image as ImageIcon,
+  ShoppingBag,
+  CalendarCheck,
+  Award,
 } from 'lucide-react';
-import UserHeaderMenu from './UserHeaderMenu';
-import Layout from './Layout';
+import OrganoLogo from './OrganoLogo';
 import { useAuth } from '@/react-app/hooks/useAuth';
 
 interface AdminLayoutProps {
   children: React.ReactNode;
+  theme?: 'legacy' | 'organo';
 }
 
 export default function AdminLayout({ children }: AdminLayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { logout } = useAuth();
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
       await logout();
-      navigate("/admin/login");
+      navigate('/admin/login');
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
@@ -44,66 +46,126 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 
   const menuItems = [
     { path: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-    { path: '/admin/withdrawals', icon: CreditCard, label: 'Saques' },
-    { path: '/admin/affiliates', icon: Users, label: 'Afiliados' },
-    { path: '/admin/companies', icon: Building2, label: 'Empresas' },
-    { path: '/admin/categorias', icon: Tag, label: 'Categorias' },
-    { path: '/admin/reviews', icon: MessageSquare, label: 'Avaliações' },
+    { path: '/admin/pedidos', icon: ShoppingBag, label: 'Pedidos' },
+    { path: '/admin/produtos', icon: Package, label: 'Produtos' },
+    { path: '/admin/banners', icon: ImageIcon, label: 'Banners' },
+    { path: '/admin/fechamento', icon: CalendarCheck, label: 'Fechamento Mensal' },
+    { path: '/admin/premiacoes', icon: Award, label: 'Premiações 7★' },
+    { path: '/admin/withdrawals', icon: CreditCard, label: 'Saques PIX' },
+    { path: '/admin/affiliates', icon: Users, label: 'Participantes' },
     { path: '/admin/reports', icon: BarChart3, label: 'Relatórios' },
-    { path: '/admin/settings', icon: Settings, label: 'Configurações' },
+    { path: '/admin/settings', icon: Settings, label: 'Regras & Configs' },
     { path: '/admin/tutoriais', icon: PlayCircle, label: 'Tutoriais' },
   ];
 
   return (
-    <Layout fullWidth={true}>
-      <div className="flex flex-col lg:flex-row -mx-4 sm:-mx-6 lg:-mx-8 -my-8 min-h-[calc(100vh-80px)]">
-        {/* Sidebar - Desktop Only */}
-        <div className="hidden lg:flex w-64 bg-black/20 backdrop-blur-xl border-r border-white/10 flex-col shrink-0">
-          {/* Navigation */}
-          <nav className="flex-1 space-y-1 p-4 pt-8">
+    <div className="min-h-screen bg-[#FAF9F6] text-[#1A1A1A] flex flex-col">
+      <header className="bg-white border-b border-[#E5E5E5] sticky top-0 z-40">
+        <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="lg:hidden p-2 text-[#1A1A1A] hover:bg-[#FAF9F6]"
+              aria-label="Abrir menu"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+            <Link to="/admin/dashboard" className="flex items-center gap-3">
+              <OrganoLogo variant="horizontal" />
+              <span className="hidden sm:inline-block text-[10px] uppercase tracking-[0.18em] px-2 py-0.5 bg-[#1F361D]/10 text-[#1F361D] font-semibold">
+                Admin
+              </span>
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <Link
+              to="/"
+              className="text-xs font-medium text-[#767676] hover:text-[#1F361D] inline-flex items-center gap-1.5 transition-colors"
+            >
+              <span>Ver Loja</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+              className="text-xs font-medium text-[#767676] hover:text-red-600 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">{isLoggingOut ? 'Saindo...' : 'Sair'}</span>
+            </button>
+          </div>
+        </div>
+
+        {mobileMenuOpen && (
+          <div className="lg:hidden bg-white border-t border-[#E5E5E5] px-4 py-3 space-y-1">
             {menuItems.map((item) => {
               const isActive = location.pathname === item.path;
               return (
                 <Link
                   key={item.path}
                   to={item.path}
-                  className={`group flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all duration-200 ${
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center px-3 py-2.5 text-sm font-medium transition-colors ${
                     isActive
-                      ? 'bg-green-500/20 text-green-400 shadow-lg shadow-green-500/20'
-                      : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                      ? 'bg-[#1F361D] text-white'
+                      : 'text-[#4A4A4A] hover:bg-[#FAF9F6] hover:text-[#1A1A1A]'
                   }`}
                 >
-                  <item.icon className={`mr-3 h-5 w-5 ${isActive ? 'text-green-400' : 'text-gray-400'}`} />
+                  <item.icon className="mr-3 h-4 w-4" />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </header>
+
+      <div className="flex flex-1">
+        <aside className="hidden lg:flex w-60 bg-white border-r border-[#E5E5E5] flex-col shrink-0">
+          <nav className="flex-1 p-4 space-y-1">
+            {menuItems.map((item) => {
+              const isActive = location.pathname === item.path;
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  className={`flex items-center px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-[#1F361D] text-white'
+                      : 'text-[#4A4A4A] hover:bg-[#FAF9F6] hover:text-[#1A1A1A]'
+                  }`}
+                >
+                  <item.icon
+                    className={`mr-3 h-4 w-4 ${isActive ? 'text-white' : 'text-[#767676]'}`}
+                  />
                   {item.label}
                 </Link>
               );
             })}
           </nav>
 
-          {/* User info and logout */}
-          <div className="border-t border-white/10 p-4">
-            <div className="mb-3 text-sm text-gray-300">
-              <div className="font-medium text-white">Administrador</div>
-              <div className="text-xs text-gray-400">Gerenciamento Geral</div>
+          <div className="border-t border-[#E5E5E5] p-4">
+            <div className="text-xs text-[#767676] mb-3">
+              <p className="font-semibold text-[#1A1A1A]">Administrador</p>
+              <p>Organo Conecta</p>
             </div>
             <button
+              type="button"
               onClick={handleLogout}
               disabled={isLoggingOut}
-              className="flex w-full items-center px-3 py-2 text-sm font-medium text-gray-300 rounded-lg hover:bg-red-500/10 hover:text-red-400 transition-all duration-200 disabled:opacity-50"
+              className="flex w-full items-center px-3 py-2 text-xs font-medium text-[#767676] hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
             >
-              <LogOut className="mr-3 h-5 w-5" />
-              {isLoggingOut ? 'Saindo...' : 'Sair'}
+              <LogOut className="mr-2.5 h-4 w-4" />
+              {isLoggingOut ? 'Saindo...' : 'Encerrar sessão'}
             </button>
           </div>
-        </div>
+        </aside>
 
-        {/* Main content */}
-        <div className="flex-1">
-          <main className="p-4 sm:p-8">
-            {children}
-          </main>
-        </div>
+        <main className="flex-1 p-4 sm:p-8 max-w-full overflow-x-hidden">{children}</main>
       </div>
-    </Layout>
+    </div>
   );
 }

@@ -124,8 +124,8 @@ export default function WithAdminAuth({ children }: WithAdminAuthProps) {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-[#001144] to-[#000011] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white"></div>
+      <div className="min-h-screen bg-[#FAF9F6] flex items-center justify-center">
+        <div className="animate-spin rounded-full h-10 w-10 border-2 border-[#1F361D] border-t-transparent"></div>
       </div>
     );
   }

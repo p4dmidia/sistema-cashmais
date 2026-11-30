@@ -1,112 +1,116 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router';
+import { BrowserRouter as Router, Routes, Route } from 'react-router';
 import { Toaster } from 'react-hot-toast';
 import { Suspense, lazy } from 'react';
-import Home from '@/react-app/pages/Home';
-import PWAInstallBanner from '@/react-app/components/PWAInstallBanner';
 import { setupAuthInterceptor } from '@/react-app/hooks/useAuth';
-import Login from '@/react-app/pages/Login';
-import Register from '@/react-app/pages/Register';
-import AuthCallback from '@/react-app/pages/AuthCallback';
-import Dashboard from '@/react-app/pages/Dashboard';
-import Profile from '@/react-app/pages/Profile';
-import Extract from '@/react-app/pages/Extract';
-import Network from '@/react-app/pages/Network';
-const TestSupabase = lazy(() => import('@/react-app/pages/TestSupabase'));
 
-const TestSupabaseComplete = lazy(() => import('@/react-app/pages/TestSupabaseComplete'));
+// Storefront principal (carregamento imediato)
+import Home from '@/react-app/pages/Home';
+import Shop from '@/react-app/pages/Shop';
+import ProductDetail from '@/react-app/pages/ProductDetail';
 
-import Withdrawal from '@/react-app/pages/Withdrawal';
-import AffiliatePasswordRecovery from '@/react-app/pages/AffiliatePasswordRecovery';
-import AffiliatePasswordReset from '@/react-app/pages/AffiliatePasswordReset';
-import CompanyLogin from '@/react-app/pages/CompanyLogin';
-import CompanyRegister from '@/react-app/pages/CompanyRegister';
-import CompanyDashboard from '@/react-app/pages/CompanyDashboard';
-import CashierLogin from '@/react-app/pages/CashierLogin';
-import CashierPage from '@/react-app/pages/CashierPage';
-import ServiceDirectory from '@/react-app/pages/services/ServiceDirectory';
-import CategoryView from '@/react-app/pages/services/CategoryView';
-import CompanyProfile from '@/react-app/pages/services/CompanyProfile';
-import CategoryManagement from '@/react-app/pages/admin/CategoryManagement';
-import ReviewManagement from '@/react-app/pages/admin/ReviewManagement';
-import PlansPage from '@/react-app/pages/PlansPage';
-import LegalPage from '@/react-app/pages/LegalPage';
-import VideoTutorials from '@/react-app/pages/VideoTutorials';
-import TutorialsManagement from '@/react-app/pages/admin/TutorialsManagement';
+// Lazy-loaded routes para máxima velocidade de carregamento inicial
+const Contact = lazy(() => import('@/react-app/pages/Contact'));
+const Cart = lazy(() => import('@/react-app/pages/Cart'));
+const Checkout = lazy(() => import('@/react-app/pages/Checkout'));
+const MyOrders = lazy(() => import('@/react-app/pages/MyOrders'));
+const Login = lazy(() => import('@/react-app/pages/Login'));
+const Register = lazy(() => import('@/react-app/pages/Register'));
+const AuthCallback = lazy(() => import('@/react-app/pages/AuthCallback'));
+const AffiliatePasswordRecovery = lazy(() => import('@/react-app/pages/AffiliatePasswordRecovery'));
+const AffiliatePasswordReset = lazy(() => import('@/react-app/pages/AffiliatePasswordReset'));
+const LegalPage = lazy(() => import('@/react-app/pages/LegalPage'));
+const VideoTutorials = lazy(() => import('@/react-app/pages/VideoTutorials'));
 
-// Admin components
-import AdminLogin from '@/react-app/pages/admin/AdminLogin';
-import AdminDashboard from '@/react-app/pages/admin/AdminDashboard';
-import WithdrawalsManagement from '@/react-app/pages/admin/WithdrawalsManagement';
-import AffiliatesManagement from '@/react-app/pages/admin/AffiliatesManagement';
-import CompaniesManagement from '@/react-app/pages/admin/CompaniesManagement';
-import SystemSettings from '@/react-app/pages/admin/SystemSettings';
-import Reports from '@/react-app/pages/admin/Reports';
+// Escritório Virtual Organo Conecta (lazy)
+const Dashboard = lazy(() => import('@/react-app/pages/Dashboard'));
+const Profile = lazy(() => import('@/react-app/pages/Profile'));
+const Extract = lazy(() => import('@/react-app/pages/Extract'));
+const Network = lazy(() => import('@/react-app/pages/Network'));
+const Career = lazy(() => import('@/react-app/pages/Career'));
+const Withdrawal = lazy(() => import('@/react-app/pages/Withdrawal'));
+
+// Painel Administrativo Organo Conecta (lazy)
+const AdminLogin = lazy(() => import('@/react-app/pages/admin/AdminLogin'));
+const AdminDashboard = lazy(() => import('@/react-app/pages/admin/AdminDashboard'));
+const OrdersManagement = lazy(() => import('@/react-app/pages/admin/OrdersManagement'));
+const ProductsManagement = lazy(() => import('@/react-app/pages/admin/ProductsManagement'));
+const BannersManagement = lazy(() => import('@/react-app/pages/admin/BannersManagement'));
+const MonthlyClosings = lazy(() => import('@/react-app/pages/admin/MonthlyClosings'));
+const AwardsManagement = lazy(() => import('@/react-app/pages/admin/AwardsManagement'));
+const WithdrawalsManagement = lazy(() => import('@/react-app/pages/admin/WithdrawalsManagement'));
+const AffiliatesManagement = lazy(() => import('@/react-app/pages/admin/AffiliatesManagement'));
+const SystemSettings = lazy(() => import('@/react-app/pages/admin/SystemSettings'));
+const Reports = lazy(() => import('@/react-app/pages/admin/Reports'));
+const TutorialsManagement = lazy(() => import('@/react-app/pages/admin/TutorialsManagement'));
+
+function PageLoader() {
+  return (
+    <div className="min-h-[60vh] bg-white flex items-center justify-center">
+      <div className="w-7 h-7 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
 
 function App() {
   setupAuthInterceptor();
   return (
     <Router>
-      <Toaster position="top-right" toastOptions={{ duration: 3000, style: { background: '#1e293b', color: '#fff' } }} />
-      <div className="min-h-screen bg-gradient-to-br from-[#001144] to-[#000011]">
-        <Routes>
-          {/* Home routes */}
-          <Route path="/" element={<Home />} />
-          
-          {/* Test routes */}
-          <Route path="/test-supabase" element={<Suspense fallback={null}><TestSupabase /></Suspense>} />
+      <Toaster
+        position="top-right"
+        toastOptions={{
+          duration: 3500,
+          style: { background: '#1F361D', color: '#fff', fontSize: '13px' },
+        }}
+      />
+      <div className="min-h-screen bg-white text-[#1A1A1A]">
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            {/* Storefront E-commerce Organo Conecta */}
+            <Route path="/" element={<Home />} />
+            <Route path="/produtos" element={<Shop />} />
+            <Route path="/produto/:slug" element={<ProductDetail />} />
+            <Route path="/contato" element={<Contact />} />
+            <Route path="/carrinho" element={<Cart />} />
+            <Route path="/checkout" element={<Checkout />} />
+            <Route path="/meus-pedidos" element={<MyOrders />} />
 
-          <Route path="/test-supabase-complete" element={<Suspense fallback={null}><TestSupabaseComplete /></Suspense>} />
-          
-          {/* Affiliate authentication routes (no redirect protection) */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/cadastro" element={<Register />} />
-          <Route path="/afiliado/recuperar-senha" element={<AffiliatePasswordRecovery />} />
-          <Route path="/afiliado/resetar-senha" element={<AffiliatePasswordReset />} />
-          
-          {/* Protected affiliate routes */}
-          <Route path="/auth/callback" element={<AuthCallback />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/perfil" element={<Profile />} />
-          <Route path="/extrato" element={<Extract />} />
-          <Route path="/rede" element={<Network />} />
-          
-          <Route path="/saque" element={<Withdrawal />} />
-          
-          {/* Company routes */}
-          <Route path="/empresa/login" element={<CompanyLogin />} />
-          <Route path="/empresa/cadastro" element={<CompanyRegister />} />
-          <Route path="/empresa/dashboard" element={<CompanyDashboard />} />
-          
-          {/* Cashier routes */}
-          <Route path="/caixa/login" element={<CashierLogin />} />
-          <Route path="/caixa/compras" element={<CashierPage />} />
-          <Route path="/empresa/caixa" element={<CashierPage />} />
-          
-          {/* Admin routes */}
-          <Route path="/admin/login" element={<AdminLogin />} />
-          <Route path="/admin/dashboard" element={<AdminDashboard />} />
-          <Route path="/admin/withdrawals" element={<WithdrawalsManagement />} />
-          <Route path="/admin/affiliates" element={<AffiliatesManagement />} />
-          <Route path="/admin/companies" element={<CompaniesManagement />} />
-          <Route path="/admin/reports" element={<Reports />} />
-          <Route path="/admin/settings" element={<SystemSettings />} />
-          <Route path="/admin/categorias" element={<CategoryManagement />} />
-          <Route path="/admin/reviews" element={<ReviewManagement />} />
-          <Route path="/admin/tutoriais" element={<TutorialsManagement />} />
-          
-          {/* Marketplace / Service Directory */}
-          <Route path="/servicos" element={<ServiceDirectory />} />
-          <Route path="/tutoriais" element={<VideoTutorials />} />
-          <Route path="/servicos/categoria/:id" element={<CategoryView />} />
-          <Route path="/servicos/empresa/:id" element={<CompanyProfile />} />
-          
-          <Route path="/planos" element={<PlansPage />} />
-          <Route path="/termos" element={<LegalPage />} />
-          <Route path="/privacidade" element={<LegalPage />} />
-          
-          <Route path="*" element={<Home />} />
-        </Routes>
-        <PWAInstallBanner />
+            {/* Autenticação Participante */}
+            <Route path="/login" element={<Login />} />
+            <Route path="/cadastro" element={<Register />} />
+            <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route path="/afiliado/recuperar-senha" element={<AffiliatePasswordRecovery />} />
+            <Route path="/afiliado/resetar-senha" element={<AffiliatePasswordReset />} />
+
+            {/* Escritório Virtual do Participante */}
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/rede" element={<Network />} />
+            <Route path="/extrato" element={<Extract />} />
+            <Route path="/saque" element={<Withdrawal />} />
+            <Route path="/carreira" element={<Career />} />
+            <Route path="/perfil" element={<Profile />} />
+            <Route path="/tutoriais" element={<VideoTutorials />} />
+
+            {/* Painel Administrativo */}
+            <Route path="/admin/login" element={<AdminLogin />} />
+            <Route path="/admin/dashboard" element={<AdminDashboard />} />
+            <Route path="/admin/pedidos" element={<OrdersManagement />} />
+            <Route path="/admin/produtos" element={<ProductsManagement />} />
+            <Route path="/admin/banners" element={<BannersManagement />} />
+            <Route path="/admin/fechamento" element={<MonthlyClosings />} />
+            <Route path="/admin/premiacoes" element={<AwardsManagement />} />
+            <Route path="/admin/withdrawals" element={<WithdrawalsManagement />} />
+            <Route path="/admin/affiliates" element={<AffiliatesManagement />} />
+            <Route path="/admin/reports" element={<Reports />} />
+            <Route path="/admin/settings" element={<SystemSettings />} />
+            <Route path="/admin/tutoriais" element={<TutorialsManagement />} />
+
+            {/* Institucional */}
+            <Route path="/termos" element={<LegalPage />} />
+            <Route path="/privacidade" element={<LegalPage />} />
+
+            <Route path="*" element={<Home />} />
+          </Routes>
+        </Suspense>
       </div>
     </Router>
   );
