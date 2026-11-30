@@ -15,6 +15,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import StoreLayout from '@/react-app/components/StoreLayout';
+import OrganoPixPaymentBox, { type OrganoPixData } from '@/react-app/components/OrganoPixPaymentBox';
 import { supabase } from '@/react-app/lib/supabase';
 import {
   fetchOrganoMlmConfig,
@@ -96,6 +97,8 @@ export default function Register() {
     order_number: string;
     referral_code: string;
     total_amount: number;
+    payment_method: 'pix' | 'credit_card';
+    pixData?: OrganoPixData | null;
     mpInitPoint?: string | null;
   } | null>(null);
 
@@ -216,7 +219,8 @@ export default function Register() {
 
       if (error) throw new Error(error.message);
 
-      // Tenta criar link de pagamento Mercado Pago se configurado
+      // Cria PIX Transparente (QR Code na tela) ou Preferência Cartão (redirect direto MP)
+      let pixData: OrganoPixData | null = null;
       let mpInitPoint: string | null = null;
       try {
         const mpRes = await fetch('/api/organo/mercadopago', {
@@ -228,12 +232,24 @@ export default function Register() {
             total_amount: data.total_amount,
             customer_email: email.trim().toLowerCase(),
             customer_name: fullName.trim(),
+            customer_cpf: cpf.trim(),
+            payment_method: paymentMethod,
             origin: window.location.origin,
           }),
         });
         if (mpRes.ok) {
           const mpData = await mpRes.json();
-          mpInitPoint = mpData.init_point || mpData.sandbox_init_point || null;
+          if (mpData.mode === 'mercadopago_pix' && mpData.qr_code) {
+            pixData = {
+              paymentId: mpData.payment_id,
+              qrCode: mpData.qr_code,
+              qrCodeBase64: mpData.qr_code_base64 || null,
+              ticketUrl: mpData.ticket_url || null,
+              expiresAt: mpData.expires_at || null,
+            };
+          } else {
+            mpInitPoint = mpData.init_point || mpData.sandbox_init_point || null;
+          }
         }
       } catch {}
 
@@ -241,8 +257,17 @@ export default function Register() {
         order_number: data.order_number,
         referral_code: data.referral_code,
         total_amount: Number(data.total_amount),
+        payment_method: paymentMethod,
+        pixData,
         mpInitPoint,
       });
+
+      if (paymentMethod === 'credit_card' && mpInitPoint) {
+        toast.success('Cadastro registrado! Redirecionando para o Mercado Pago...');
+        window.location.href = mpInitPoint;
+        return;
+      }
+
       toast.success('Cadastro registrado! Finalize o pagamento para liberar sua conta.');
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao concluir cadastro.');
@@ -273,11 +298,17 @@ export default function Register() {
             </p>
           </div>
 
-          {registrationResult.mpInitPoint ? (
+          {registrationResult.pixData ? (
+            <OrganoPixPaymentBox
+              pix={registrationResult.pixData}
+              amount={registrationResult.total_amount}
+            />
+          ) : registrationResult.mpInitPoint ? (
             <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] space-y-4">
               <p className="text-xs text-[#4A4A4A]">
-                Conclua o pagamento de <strong>{formatBRL(registrationResult.total_amount)}</strong> via{' '}
-                <strong>Mercado Pago</strong>. Assim que confirmado, sua conta e seu acesso ao escritório serão liberados automaticamente.
+                {registrationResult.payment_method === 'credit_card'
+                  ? 'Redirecionando para o pagamento com Cartão via Mercado Pago. Se não abriu automaticamente, clique abaixo:'
+                  : `Conclua o pagamento de ${formatBRL(registrationResult.total_amount)} via Mercado Pago.`}
               </p>
               <a
                 href={registrationResult.mpInitPoint}

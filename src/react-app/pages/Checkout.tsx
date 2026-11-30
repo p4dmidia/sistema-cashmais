@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import StoreLayout from '@/react-app/components/StoreLayout';
+import OrganoPixPaymentBox, { type OrganoPixData } from '@/react-app/components/OrganoPixPaymentBox';
 import { useAuth } from '@/react-app/hooks/useAuth';
 import {
   type OrganoCart,
@@ -51,6 +52,8 @@ export default function Checkout() {
     id: number;
     order_number: string;
     total_amount: number;
+    payment_method: 'pix' | 'credit_card';
+    pixData?: OrganoPixData | null;
     mpInitPoint?: string | null;
     mpMessage?: string | null;
   } | null>(null);
@@ -140,7 +143,8 @@ export default function Checkout() {
         paymentMethod,
       });
 
-      // Tenta criar preferência no Mercado Pago (se token configurado no servidor)
+      // Cria PIX Transparente (QR Code na tela) ou Preferência Cartão (redirect direto MP)
+      let pixData: OrganoPixData | null = null;
       let mpInitPoint: string | null = null;
       let mpMessage: string | null = null;
       try {
@@ -153,12 +157,24 @@ export default function Checkout() {
             total_amount: order.total_amount,
             customer_email: email.trim(),
             customer_name: name.trim(),
+            customer_cpf: cpf.trim(),
+            payment_method: paymentMethod,
             origin: window.location.origin,
           }),
         });
         if (mpRes.ok) {
           const mpData = await mpRes.json();
-          mpInitPoint = mpData.init_point || mpData.sandbox_init_point || null;
+          if (mpData.mode === 'mercadopago_pix' && mpData.qr_code) {
+            pixData = {
+              paymentId: mpData.payment_id,
+              qrCode: mpData.qr_code,
+              qrCodeBase64: mpData.qr_code_base64 || null,
+              ticketUrl: mpData.ticket_url || null,
+              expiresAt: mpData.expires_at || null,
+            };
+          } else {
+            mpInitPoint = mpData.init_point || mpData.sandbox_init_point || null;
+          }
           mpMessage = mpData.message || null;
         }
       } catch {
@@ -169,9 +185,18 @@ export default function Checkout() {
         id: order.id,
         order_number: order.order_number,
         total_amount: order.total_amount,
+        payment_method: paymentMethod,
+        pixData,
         mpInitPoint,
         mpMessage,
       });
+
+      if (paymentMethod === 'credit_card' && mpInitPoint) {
+        toast.success('Redirecionando para o pagamento no Mercado Pago...');
+        window.location.href = mpInitPoint;
+        return;
+      }
+
       toast.success(`Pedido ${order.order_number} criado com sucesso!`);
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao finalizar pedido.');
@@ -207,16 +232,23 @@ export default function Checkout() {
             </p>
           </div>
 
-          {createdOrder.mpInitPoint ? (
+          {createdOrder.pixData ? (
+            <OrganoPixPaymentBox
+              pix={createdOrder.pixData}
+              amount={createdOrder.total_amount}
+            />
+          ) : createdOrder.mpInitPoint ? (
             <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] space-y-4">
               <p className="text-xs text-[#4A4A4A]">
-                Clique abaixo para concluir o pagamento com segurança via <strong>Mercado Pago</strong> (PIX ou Cartão).
+                {createdOrder.payment_method === 'credit_card'
+                  ? 'Redirecionando para o pagamento com Cartão via Mercado Pago. Se não abriu automaticamente, clique abaixo:'
+                  : 'Clique abaixo para concluir o pagamento com segurança via Mercado Pago.'}
               </p>
               <a
                 href={createdOrder.mpInitPoint}
                 className="organo-btn-primary px-8 py-3.5 text-xs uppercase tracking-wider inline-flex items-center gap-2"
               >
-                <span>Pagar com Mercado Pago</span>
+                <span>Pagar no Mercado Pago</span>
                 <ExternalLink className="w-4 h-4" />
               </a>
             </div>

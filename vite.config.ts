@@ -9,6 +9,38 @@ function organoMercadoPagoDevPlugin(mpAccessToken: string): Plugin {
     configureServer(server) {
       server.middlewares.use('/api/organo/mercadopago', async (req, res, next) => {
         if (req.url && req.url.includes('webhook')) return next();
+        res.setHeader('Content-Type', 'application/json');
+
+        // GET ?payment_id=... -> status PIX em tempo real
+        if (req.method === 'GET') {
+          try {
+            const urlObj = new URL(req.url || '', 'http://localhost');
+            const paymentId = urlObj.searchParams.get('payment_id');
+            if (!paymentId || !mpAccessToken) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ error: 'payment_id ou token ausente' }));
+              return;
+            }
+            const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+              headers: { Authorization: `Bearer ${mpAccessToken}` },
+            });
+            const payment = await mpRes.json();
+            res.statusCode = mpRes.ok ? 200 : 502;
+            res.end(
+              JSON.stringify({
+                payment_id: payment.id,
+                status: payment.status,
+                status_detail: payment.status_detail,
+                paid: payment.status === 'approved',
+              })
+            );
+          } catch (err) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: String(err) }));
+          }
+          return;
+        }
+
         if (req.method !== 'POST') {
           res.statusCode = 405;
           res.end(JSON.stringify({ error: 'Method not allowed' }));
@@ -18,9 +50,17 @@ function organoMercadoPagoDevPlugin(mpAccessToken: string): Plugin {
           const chunks: Buffer[] = [];
           for await (const chunk of req) chunks.push(Buffer.from(chunk));
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-          const { order_id, order_number, total_amount, customer_email, customer_name, origin } = body;
+          const {
+            order_id,
+            order_number,
+            total_amount,
+            customer_email,
+            customer_name,
+            customer_cpf,
+            payment_method,
+            origin,
+          } = body;
 
-          res.setHeader('Content-Type', 'application/json');
           if (!mpAccessToken) {
             res.statusCode = 200;
             res.end(JSON.stringify({ configured: false, mode: 'manual_confirmation' }));
@@ -29,6 +69,73 @@ function organoMercadoPagoDevPlugin(mpAccessToken: string): Plugin {
 
           const baseUrl = origin || 'http://localhost:5173';
           const isLocal = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
+          const cleanCpf = String(customer_cpf || '').replace(/\D/g, '');
+          const method = payment_method === 'credit_card' ? 'credit_card' : 'pix';
+
+          // 1. PIX Transparente (QR Code instantâneo na tela)
+          if (method === 'pix') {
+            const parts = String(customer_name || 'Cliente Organo').trim().split(/\s+/).filter(Boolean);
+            const pixPayer: Record<string, any> = {
+              email: customer_email || 'cliente@organoconecta.com.br',
+              first_name: parts[0] || 'Cliente',
+              last_name: parts.slice(1).join(' ') || 'Organo',
+            };
+            if (cleanCpf.length === 11) {
+              pixPayer.identification = { type: 'CPF', number: cleanCpf };
+            }
+            const pixPayload: Record<string, any> = {
+              transaction_amount: Number(Number(total_amount).toFixed(2)),
+              description: `Pedido ${order_number} - Organo Conecta`,
+              payment_method_id: 'pix',
+              external_reference: String(order_number),
+              payer: pixPayer,
+            };
+            if (!isLocal) {
+              pixPayload.notification_url = `${baseUrl}/api/organo/mercadopago-webhook`;
+            }
+
+            const pixRes = await fetch('https://api.mercadopago.com/v1/payments', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${mpAccessToken}`,
+                'Content-Type': 'application/json',
+                'X-Idempotency-Key': `organo-pix-${order_number}-${order_id}`,
+              },
+              body: JSON.stringify(pixPayload),
+            });
+            const pixData = await pixRes.json();
+            const txData = pixData?.point_of_interaction?.transaction_data;
+            if (pixRes.ok && txData?.qr_code) {
+              res.statusCode = 200;
+              res.end(
+                JSON.stringify({
+                  configured: true,
+                  mode: 'mercadopago_pix',
+                  payment_id: pixData.id,
+                  status: pixData.status,
+                  qr_code: txData.qr_code,
+                  qr_code_base64: txData.qr_code_base64 || null,
+                  ticket_url: txData.ticket_url || null,
+                  expires_at: pixData.date_of_expiration || null,
+                })
+              );
+              return;
+            }
+          }
+
+          // 2. Cartão (Checkout Pro focado em cartão, sem boleto/PIX)
+          const payer: Record<string, any> = {
+            name: customer_name || undefined,
+            email: customer_email || undefined,
+          };
+          if (cleanCpf.length === 11) {
+            payer.identification = { type: 'CPF', number: cleanCpf };
+          }
+          const excludedTypes =
+            method === 'credit_card'
+              ? [{ id: 'ticket' }, { id: 'bank_transfer' }]
+              : [{ id: 'ticket' }];
+
           const payload: Record<string, any> = {
             external_reference: String(order_number),
             items: [
@@ -37,12 +144,12 @@ function organoMercadoPagoDevPlugin(mpAccessToken: string): Plugin {
                 title: `Pedido ${order_number} - Organo Conecta`,
                 quantity: 1,
                 currency_id: 'BRL',
-                unit_price: Number(total_amount),
+                unit_price: Number(Number(total_amount).toFixed(2)),
               },
             ],
-            payer: {
-              name: customer_name || undefined,
-              email: customer_email || undefined,
+            payer,
+            payment_methods: {
+              excluded_payment_types: excludedTypes,
             },
             back_urls: {
               success: `${baseUrl}/meus-pedidos?pedido=${order_number}&status=approved`,
@@ -74,7 +181,7 @@ function organoMercadoPagoDevPlugin(mpAccessToken: string): Plugin {
           res.end(
             JSON.stringify({
               configured: true,
-              mode: 'mercadopago',
+              mode: method === 'credit_card' ? 'mercadopago_card' : 'mercadopago',
               preference_id: mpData.id,
               init_point: mpData.init_point,
               sandbox_init_point: mpData.sandbox_init_point,
