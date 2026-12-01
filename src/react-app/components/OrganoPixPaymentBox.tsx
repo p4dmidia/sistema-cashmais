@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import toast from 'react-hot-toast';
-import { Copy, Check, QrCode, RefreshCw, CheckCircle2, Clock } from 'lucide-react';
+import { Copy, Check, QrCode, RefreshCw, CheckCircle2, Clock, ArrowRight } from 'lucide-react';
 import { formatBRL } from '@/react-app/lib/organoCatalog';
+import { supabase } from '@/react-app/lib/supabase';
 
 export interface OrganoPixData {
   paymentId: string | number;
@@ -13,32 +15,68 @@ export interface OrganoPixData {
 
 interface OrganoPixPaymentBoxProps {
   pix: OrganoPixData;
+  orderNumber: string;
   amount: number;
+  redirectTo?: string;
+  redirectLabel?: string;
+  redirectSeconds?: number;
   onPaid?: () => void;
 }
 
 export default function OrganoPixPaymentBox({
   pix,
+  orderNumber,
   amount,
+  redirectTo = '/login',
+  redirectLabel = 'tela de login',
+  redirectSeconds = 3,
   onPaid,
 }: OrganoPixPaymentBoxProps) {
+  const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
   const [paid, setPaid] = useState(false);
+  const [countdown, setCountdown] = useState(redirectSeconds);
+  const paidRef = useRef(false);
+
+  const markAsPaid = () => {
+    if (paidRef.current) return;
+    paidRef.current = true;
+    setPaid(true);
+    setCountdown(redirectSeconds);
+    toast.success('Pagamento concluído com sucesso!');
+    onPaid?.();
+  };
 
   const checkStatus = async (manual = false) => {
-    if (paid) return;
+    if (paidRef.current) return;
     if (manual) setChecking(true);
     try {
-      const res = await fetch(
-        `/api/organo/mercadopago?payment_id=${encodeURIComponent(String(pix.paymentId))}`
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.paid || data.status === 'approved') {
-        setPaid(true);
-        toast.success('Pagamento PIX confirmado com sucesso!');
-        onPaid?.();
+      // Verifica em paralelo:
+      // 1) Banco Supabase (detecta aprovação manual pelo Admin OU webhook já processado)
+      // 2) Gateway Mercado Pago (detecta aprovação instantânea no PIX)
+      const [dbResult, mpResult] = await Promise.all([
+        supabase
+          .rpc('organo_check_order_payment_status', { p_order_number: orderNumber })
+          .then(
+            (r) => Boolean(r.data?.paid),
+            () => false
+          ),
+        pix.paymentId
+          ? fetch(
+              `/api/organo/mercadopago?payment_id=${encodeURIComponent(String(pix.paymentId))}`
+            )
+              .then(async (r) => {
+                if (!r.ok) return false;
+                const data = await r.json();
+                return Boolean(data.paid || data.status === 'approved');
+              })
+              .catch(() => false)
+          : Promise.resolve(false),
+      ]);
+
+      if (dbResult || mpResult) {
+        markAsPaid();
       } else if (manual) {
         toast('Pagamento ainda não confirmado. Aguarde alguns segundos após pagar no seu banco.');
       }
@@ -49,13 +87,28 @@ export default function OrganoPixPaymentBox({
     }
   };
 
+  // Polling automático a cada 3 segundos até detectar confirmação (gateway ou admin)
   useEffect(() => {
     if (paid) return;
+    checkStatus(false);
     const interval = setInterval(() => {
       checkStatus(false);
-    }, 5000);
+    }, 3000);
     return () => clearInterval(interval);
-  }, [pix.paymentId, paid]);
+  }, [pix.paymentId, orderNumber, paid]);
+
+  // Contador regressivo de redirecionamento após pagamento confirmado
+  useEffect(() => {
+    if (!paid) return;
+    if (countdown <= 0) {
+      navigate(redirectTo);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setCountdown((prev) => prev - 1);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [paid, countdown, navigate, redirectTo]);
 
   const handleCopy = async () => {
     try {
@@ -69,15 +122,54 @@ export default function OrganoPixPaymentBox({
   };
 
   if (paid) {
+    const progressPct = Math.min(
+      100,
+      Math.max(0, ((redirectSeconds - countdown) / Math.max(1, redirectSeconds)) * 100)
+    );
     return (
-      <div className="p-6 bg-[#1F361D]/5 border border-[#1F361D]/30 space-y-3 text-center">
-        <CheckCircle2 className="w-12 h-12 text-[#1F361D] mx-auto" />
-        <h2 className="text-base font-semibold text-[#1F361D]">
-          Pagamento PIX Confirmado!
-        </h2>
-        <p className="text-xs text-[#4A4A4A]">
-          Recebemos o seu pagamento de <strong>{formatBRL(amount)}</strong>. Seu pedido já foi liberado automaticamente.
-        </p>
+      <div className="p-7 bg-[#1F361D]/5 border border-[#1F361D]/30 space-y-5 text-center">
+        <div className="w-16 h-16 rounded-full bg-[#1F361D] text-white flex items-center justify-center mx-auto">
+          <CheckCircle2 className="w-9 h-9" />
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="text-[11px] uppercase tracking-[0.2em] text-[#6F8241] font-semibold">
+            Pagamento Concluído
+          </p>
+          <h2 className="text-xl font-semibold text-[#1F361D]">
+            Obrigado! Seu pagamento foi confirmado!
+          </h2>
+          <p className="text-xs text-[#4A4A4A] max-w-md mx-auto">
+            Recebemos a confirmação do seu pagamento de{' '}
+            <strong className="text-[#1A1A1A]">{formatBRL(amount)}</strong> (Pedido{' '}
+            <strong className="text-[#1A1A1A]">#{orderNumber}</strong>). Tudo já foi liberado com sucesso!
+          </p>
+        </div>
+
+        <div className="max-w-xs mx-auto space-y-2 pt-1">
+          <p className="text-xs font-medium text-[#1F361D]">
+            Redirecionando para a {redirectLabel} em{' '}
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#1F361D] text-white font-semibold mx-0.5">
+              {countdown}
+            </span>{' '}
+            {countdown === 1 ? 'segundo' : 'segundos'}...
+          </p>
+          <div className="w-full h-1.5 bg-[#1F361D]/15 overflow-hidden">
+            <div
+              className="h-full bg-[#1F361D] transition-all duration-1000 ease-linear"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => navigate(redirectTo)}
+          className="organo-btn-forest px-6 py-2.5 text-xs uppercase tracking-wider inline-flex items-center gap-1.5"
+        >
+          <span>Ir agora</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
       </div>
     );
   }

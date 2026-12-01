@@ -235,7 +235,11 @@ export default function Checkout() {
           {createdOrder.pixData ? (
             <OrganoPixPaymentBox
               pix={createdOrder.pixData}
+              orderNumber={createdOrder.order_number}
               amount={createdOrder.total_amount}
+              redirectTo={user ? '/meus-pedidos' : '/login'}
+              redirectLabel={user ? 'seus pedidos' : 'tela de login'}
+              redirectSeconds={3}
             />
           ) : createdOrder.mpInitPoint ? (
             <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] space-y-4">

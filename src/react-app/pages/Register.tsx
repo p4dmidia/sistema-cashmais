@@ -303,7 +303,11 @@ export default function Register() {
           {registrationResult.pixData ? (
             <OrganoPixPaymentBox
               pix={registrationResult.pixData}
+              orderNumber={registrationResult.order_number}
               amount={registrationResult.total_amount}
+              redirectTo="/login"
+              redirectLabel="tela de login"
+              redirectSeconds={3}
             />
           ) : registrationResult.mpInitPoint ? (
             <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] space-y-4">
