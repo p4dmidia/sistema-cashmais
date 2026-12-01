@@ -1,465 +1,732 @@
 import { useEffect, useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
 import {
-  Calendar,
   FileDown,
-  Printer,
-  CheckSquare,
-  Building2,
-  CreditCard,
-  Shield,
-  Users
+  RefreshCw,
+  TrendingUp,
+  ShoppingBag,
+  Users,
+  Wallet,
+  Award,
+  BarChart3,
+  PieChart as PieChartIcon,
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+} from 'recharts';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import AdminLayout from '@/react-app/components/AdminLayout';
+import WithAdminAuth from './withAdminAuth';
+import { supabase } from '@/react-app/lib/supabase';
+import { formatBRL } from '@/react-app/lib/organoCatalog';
 
-interface CompanyOption { id: number; nome_fantasia: string }
-interface PurchaseRow {
+interface ReportSummary {
+  gross_revenue: number;
+  store_revenue: number;
+  registration_revenue: number;
+  orders_paid: number;
+  orders_pending: number;
+  referral_commissions: number;
+  network_commissions: number;
+  total_commissions: number;
+  company_net_margin: number;
+  new_affiliates: number;
+  withdrawals_paid: number;
+  withdrawals_pending: number;
+}
+
+interface DailyPoint {
+  date: string;
+  label: string;
+  revenue: number;
+  commissions: number;
+  orders_count: number;
+}
+
+interface TopProduct {
+  name: string;
+  quantity: number;
+  revenue: number;
+}
+
+interface ReportOrder {
   id: number;
-  company_id: number;
-  purchase_value: number;
-  cashback_generated: number;
-  purchase_date: string;
-  customer_coupon: string | null;
-  companies?: { nome_fantasia: string };
+  order_number: string;
+  order_type: string;
+  customer_name: string;
+  customer_email: string;
+  total_amount: number;
+  payment_method: string | null;
+  payment_status: string;
+  status: string;
+  created_at: string;
 }
 
-interface GlobalTotals {
-  total_purchase_value: number;
-  total_cashback_generated: number;
-  cashmais_revenue: number;
-  affiliate_cashback: number;
+interface OrganoReportData {
+  summary: ReportSummary;
+  daily_series: DailyPoint[];
+  top_products: TopProduct[];
+  orders: ReportOrder[];
 }
 
-interface Pagination { page: number; limit: number; total: number; totalPages: number }
+const EMPTY_SUMMARY: ReportSummary = {
+  gross_revenue: 0,
+  store_revenue: 0,
+  registration_revenue: 0,
+  orders_paid: 0,
+  orders_pending: 0,
+  referral_commissions: 0,
+  network_commissions: 0,
+  total_commissions: 0,
+  company_net_margin: 0,
+  new_affiliates: 0,
+  withdrawals_paid: 0,
+  withdrawals_pending: 0,
+};
 
-export default function Reports() {
-  const [companies, setCompanies] = useState<CompanyOption[]>([]);
-  const [companyId, setCompanyId] = useState<string>('');
-  const [range, setRange] = useState<string>('7');
-  const [customStart, setCustomStart] = useState<string>('');
-  const [customEnd, setCustomEnd] = useState<string>('');
-  const [purchases, setPurchases] = useState<PurchaseRow[]>([]);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, totalPages: 0 });
-  const [totals, setTotals] = useState<GlobalTotals>({
-    total_purchase_value: 0,
-    total_cashback_generated: 0,
-    cashmais_revenue: 0,
-    affiliate_cashback: 0
+const DONUT_COLORS = ['#1F361D', '#8C8356'];
+
+function ReportsContent() {
+  const [days, setDays] = useState<number>(30);
+  const [orderType, setOrderType] = useState<'all' | 'store' | 'registration_kit'>('all');
+  const [data, setData] = useState<OrganoReportData>({
+    summary: EMPTY_SUMMARY,
+    daily_series: [],
+    top_products: [],
+    orders: [],
   });
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [selected, setSelected] = useState<Record<number, boolean>>({});
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => { fetchCompanies(); }, []);
-  useEffect(() => { fetchPurchases(); }, [companyId, range, customStart, customEnd, pagination.page]);
-
-  const fetchCompanies = async () => {
+  const loadReports = async () => {
+    setLoading(true);
     try {
-      const res = await fetch('/api/admin/reports/companies', { credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        setCompanies(data.companies || []);
-      }
-    } catch (e) {
-      console.error('Failed to load companies', e);
-    }
-  };
-
-  const fetchPurchases = async () => {
-    setIsLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: String(pagination.page),
-        limit: String(pagination.limit),
-        range,
+      const token = localStorage.getItem('admin_token') || '';
+      const { data: res, error } = await supabase.rpc('organo_admin_get_reports', {
+        p_session_token: token,
+        p_days: days,
+        p_order_type: orderType,
       });
-      if (companyId) params.set('companyId', companyId);
-      if (range === 'custom' && customStart && customEnd) {
-        params.set('start', customStart);
-        params.set('end', customEnd);
-      }
-      const res = await fetch(`/api/admin/reports/purchases?${params.toString()}`, { credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        setPurchases(data.purchases || []);
-        setPagination(data.pagination || { page: 1, limit: 20, total: 0, totalPages: 0 });
-        if (data.totals) setTotals(data.totals);
-      }
-    } catch (e) {
-      console.error('Failed to load purchases', e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const formatCurrency = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
-  const formatDate = (dateStr: string) => new Date(dateStr).toLocaleDateString('pt-BR');
-
-  const toggleSelect = (id: number) => setSelected(prev => ({ ...prev, [id]: !prev[id] }));
-  const clearSelection = () => setSelected({});
-
-  const selectedRows = useMemo(() => purchases.filter(p => selected[p.id]), [purchases, selected]);
-  const groupedByCompany = useMemo(() => {
-    const map: Record<number, PurchaseRow[]> = {};
-    for (const row of selectedRows) {
-      const key = row.company_id;
-      if (!map[key]) map[key] = [];
-      map[key].push(row);
-    }
-    return map;
-  }, [selectedRows]);
-  const totalsByCompany = useMemo(() => {
-    const res: Record<number, number> = {};
-    for (const [cidStr, rows] of Object.entries(groupedByCompany)) {
-      const cid = Number(cidStr);
-      res[cid] = rows.reduce((sum, r) => sum + Number(r.cashback_generated || 0), 0);
-    }
-    return res;
-  }, [groupedByCompany]);
-
-  const [showModal, setShowModal] = useState(false);
-  const [modalCompanyId, setModalCompanyId] = useState<number | null>(null);
-  const [modalDueDate, setModalDueDate] = useState<string>('');
-  const [modalLoading, setModalLoading] = useState(false);
-  const [modalMessage, setModalMessage] = useState<string | null>(null);
-  const [boletoLink, setBoletoLink] = useState<string | null>(null);
-
-  const openGenerateModal = (company_id: number) => {
-    setModalCompanyId(company_id);
-    setModalDueDate('');
-    setModalMessage(null);
-    setBoletoLink(null);
-    setShowModal(true);
-  };
-
-  const submitGenerateInvoice = async () => {
-    if (!modalCompanyId || !modalDueDate) {
-      setModalMessage('Informe a data de vencimento');
-      return;
-    }
-    const amount = totalsByCompany[modalCompanyId] || 0;
-    if (amount <= 0) {
-      setModalMessage('Selecione registros dessa empresa para somar o valor');
-      return;
-    }
-    setModalLoading(true);
-    try {
-      const res = await fetch('/api/admin/invoices/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ company_id: modalCompanyId, amount, due_date: modalDueDate }),
+      if (error) throw new Error(error.message);
+      setData({
+        summary: { ...EMPTY_SUMMARY, ...(res?.summary || {}) },
+        daily_series: Array.isArray(res?.daily_series) ? res.daily_series : [],
+        top_products: Array.isArray(res?.top_products) ? res.top_products : [],
+        orders: Array.isArray(res?.orders) ? res.orders : [],
       });
-      const data = await res.json();
-      if (!res.ok) {
-        let errMsg = data.error || 'Erro ao gerar boleto';
-        if (data.details?.error_messages) {
-          const detailsStr = data.details.error_messages.map((m: any) => m.description).join(', ');
-          errMsg += `: ${detailsStr}`;
-        }
-        setModalMessage(errMsg);
-        setBoletoLink(null);
-      } else {
-        setModalMessage('Boleto Gerado!');
-        setBoletoLink(data.boleto_link || null);
-      }
-    } catch (e) {
-      setModalMessage('Erro de conexão');
-      setBoletoLink(null);
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao carregar relatórios.');
     } finally {
-      setModalLoading(false);
+      setLoading(false);
     }
   };
 
-  const generateReportPDF = () => {
-    const doc = new jsPDF('p', 'pt');
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(18);
-    doc.text('Cash Mais - Relatório de Vendas', 40, 40);
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(11);
-    const subtitle = `Filtro: ${companyId ? 'Empresa ' + (companies.find(c => c.id === Number(companyId))?.nome_fantasia || companyId) : 'Todas'} | Intervalo: ${range}`;
-    doc.text(subtitle, 40, 62);
-    doc.text(`Total Compras: ${formatCurrency(totals.total_purchase_value)} | Total Cashback: ${formatCurrency(totals.total_cashback_generated)}`, 40, 80);
+  useEffect(() => {
+    loadReports();
+  }, [days, orderType]);
 
-    const rows = purchases.map(r => [
-      r.companies?.nome_fantasia || r.company_id,
-      formatDate(r.purchase_date),
-      formatCurrency(Number(r.purchase_value || 0)),
-      formatCurrency(Number(r.cashback_generated || 0)),
-      r.customer_coupon || '-'
-    ]);
-    autoTable(doc, {
-      head: [['Empresa', 'Data', 'Valor', 'Cashback', 'Cupom']],
-      body: rows,
-      startY: 100,
-      styles: { font: 'Helvetica', fontSize: 10, cellPadding: 6 },
-      headStyles: { fillColor: [0, 64, 128], textColor: 255 },
-      theme: 'grid'
-    });
+  const { summary } = data;
 
-    doc.setDrawColor(0, 160, 80);
-    doc.setLineWidth(1);
-    doc.line(40, doc.internal.pageSize.getHeight() - 60, doc.internal.pageSize.getWidth() - 40, doc.internal.pageSize.getHeight() - 60);
-    doc.setFontSize(9);
-    doc.text('Cash Mais • Relatório gerado automaticamente', 40, doc.internal.pageSize.getHeight() - 40);
+  const revenueSplit = useMemo(() => {
+    const items = [
+      { name: 'Vendas da Loja', value: Number(summary.store_revenue || 0) },
+      { name: 'Kits de Adesão', value: Number(summary.registration_revenue || 0) },
+    ];
+    return items;
+  }, [summary.store_revenue, summary.registration_revenue]);
 
-    doc.save('relatorio-cashmais.pdf');
-  };
+  const totalSplit = revenueSplit[0].value + revenueSplit[1].value;
 
-  const generateBoletosPDF = () => {
-    if (selectedRows.length === 0) {
-      alert('Selecione ao menos um item para emitir boleto');
-      return;
-    }
+  const marginPct =
+    summary.gross_revenue > 0
+      ? ((summary.company_net_margin / summary.gross_revenue) * 100).toFixed(1)
+      : '0.0';
 
-    const doc = new jsPDF('p', 'pt');
-    let y = 40;
-    for (const [compIdStr, rows] of Object.entries(groupedByCompany)) {
-      const compId = Number(compIdStr);
-      const companyName = companies.find(c => c.id === compId)?.nome_fantasia || String(compId);
-      const total = rows.reduce((sum, r) => sum + Number(r.cashback_generated || 0), 0);
+  const topProductsChart = useMemo(
+    () =>
+      data.top_products.map((p) => ({
+        ...p,
+        shortName: p.name.length > 26 ? `${p.name.slice(0, 26)}…` : p.name,
+      })),
+    [data.top_products]
+  );
 
-      doc.setFont('Helvetica', 'bold');
+  const handleExportPDF = () => {
+    try {
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+      const periodLabel = days === 0 ? 'Todo o período' : `Últimos ${days} dias`;
+
       doc.setFontSize(16);
-      doc.text(`Cash Mais - Boleto de Cobrança`, 40, y); y += 24;
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(11);
-      doc.text(`Empresa: ${companyName}`, 40, y); y += 18;
-      doc.text(`Referência: Cashbacks selecionados`, 40, y); y += 18;
-      doc.text(`Valor: ${formatCurrency(total)}`, 40, y); y += 18;
-      doc.text(`Vencimento: ${new Date().toLocaleDateString('pt-BR')}`, 40, y); y += 18;
-      doc.text(`Observação: Pagamento referente a cashbacks gerados.`, 40, y); y += 24;
+      doc.setTextColor(31, 54, 29);
+      doc.text('GRUPO ORGANO — Relatório Gerencial', 40, 46);
+
+      doc.setFontSize(10);
+      doc.setTextColor(100, 100, 100);
+      doc.text(
+        `Período: ${periodLabel} • Gerado em ${new Date().toLocaleString('pt-BR')}`,
+        40,
+        64
+      );
 
       autoTable(doc, {
-        head: [['Data', 'Valor da Compra', 'Cashback', 'Cupom']],
-        body: rows.map(r => [
-          formatDate(r.purchase_date),
-          formatCurrency(Number(r.purchase_value || 0)),
-          formatCurrency(Number(r.cashback_generated || 0)),
-          r.customer_coupon || '-'
-        ]),
-        startY: y,
-        styles: { font: 'Helvetica', fontSize: 10, cellPadding: 6 },
-        headStyles: { fillColor: [0, 64, 128], textColor: 255 },
-        theme: 'grid'
+        startY: 82,
+        head: [['Indicador', 'Valor']],
+        body: [
+          ['Faturamento Total Pago', formatBRL(summary.gross_revenue)],
+          ['Vendas da Loja', formatBRL(summary.store_revenue)],
+          ['Kits de Adesão', formatBRL(summary.registration_revenue)],
+          ['Comissões Distribuídas (Indicação + Rede)', formatBRL(summary.total_commissions)],
+          ['Margem Líquida Empresa', `${formatBRL(summary.company_net_margin)} (${marginPct}%)`],
+          ['Pedidos Pagos / Pendentes', `${summary.orders_paid} pagos / ${summary.orders_pending} pendentes`],
+          ['Novos Participantes', String(summary.new_affiliates)],
+          ['Saques PIX Pagos / Pendentes', `${formatBRL(summary.withdrawals_paid)} / ${formatBRL(summary.withdrawals_pending)}`],
+        ],
+        headStyles: { fillColor: [31, 54, 29] },
+        styles: { fontSize: 9 },
       });
-      y = (doc as any).lastAutoTable.finalY + 30;
 
-      doc.setDrawColor(0, 0, 0);
-      doc.setLineWidth(0.5);
-      doc.rect(40, y, doc.internal.pageSize.getWidth() - 80, 60); y += 80;
+      if (data.orders.length > 0) {
+        const finalY = (doc as any).lastAutoTable?.finalY || 280;
+        doc.setFontSize(12);
+        doc.setTextColor(26, 26, 26);
+        doc.text('Pedidos no Período', 40, finalY + 28);
 
-      if (y > doc.internal.pageSize.getHeight() - 100) {
-        doc.addPage();
-        y = 40;
+        autoTable(doc, {
+          startY: finalY + 38,
+          head: [['Pedido', 'Tipo', 'Cliente', 'Data', 'Status', 'Total']],
+          body: data.orders.map((o) => [
+            o.order_number,
+            o.order_type === 'registration_kit' ? 'Adesão' : 'Loja',
+            o.customer_name || '-',
+            new Date(o.created_at).toLocaleDateString('pt-BR'),
+            o.payment_status === 'approved' ? 'Pago' : o.status === 'cancelled' ? 'Cancelado' : 'Aguardando',
+            formatBRL(Number(o.total_amount || 0)),
+          ]),
+          headStyles: { fillColor: [31, 54, 29] },
+          styles: { fontSize: 8 },
+        });
       }
-    }
 
-    doc.save('boletos-cashmais.pdf');
+      doc.save(`relatorio-organo-${new Date().toISOString().slice(0, 10)}.pdf`);
+      toast.success('PDF exportado com sucesso!');
+    } catch (err) {
+      toast.error('Erro ao gerar PDF.');
+    }
   };
 
   return (
-    <AdminLayout>
-      <div>
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-white mb-2">Relatórios de Vendas</h1>
-          <p className="text-gray-400">Visualize vendas e cashbacks com filtros e emissão de PDFs</p>
+    <AdminLayout theme="organo">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Cabeçalho */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#E5E5E5] pb-5">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.2em] text-[#6F8241] font-semibold">
+              Inteligência Financeira
+            </p>
+            <h1 className="text-2xl font-semibold text-[#1A1A1A] mt-1">
+              Relatórios Gerenciais
+            </h1>
+            <p className="text-sm text-[#767676] mt-1">
+              Acompanhe faturamento, comissões distribuídas, margem líquida, produtos mais vendidos e pedidos em tempo real.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={days}
+              onChange={(e) => setDays(Number(e.target.value))}
+              className="organo-input w-auto py-2 text-xs bg-white"
+            >
+              <option value={7}>Últimos 7 dias</option>
+              <option value={30}>Últimos 30 dias</option>
+              <option value={90}>Últimos 90 dias</option>
+              <option value={0}>Todo o período</option>
+            </select>
+
+            <select
+              value={orderType}
+              onChange={(e) => setOrderType(e.target.value as any)}
+              className="organo-input w-auto py-2 text-xs bg-white"
+            >
+              <option value="all">Todos os pedidos</option>
+              <option value="store">Apenas Loja</option>
+              <option value="registration_kit">Apenas Kits de Adesão</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={loadReports}
+              disabled={loading}
+              className="organo-btn-outline px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Atualizar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportPDF}
+              disabled={loading}
+              className="organo-btn-forest px-4 py-2 text-xs uppercase tracking-wider inline-flex items-center gap-1.5"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+              <span>Exportar PDF</span>
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          <div className="bg-black/20 backdrop-blur-xl rounded-xl border border-white/10 p-6">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-medium text-gray-400">Moeda Gerada em Vendas</h3>
-              <Building2 className="h-5 w-5 text-blue-400" />
+        {/* 5 Cards KPI */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="bg-[#1F361D] text-white p-5">
+            <div className="flex items-center justify-between text-white/75 text-[11px] uppercase tracking-wider">
+              <span>Faturamento Pago</span>
+              <TrendingUp className="w-4 h-4" />
             </div>
-            <p className="text-2xl font-bold text-white">{formatCurrency(totals.total_purchase_value)}</p>
-          </div>
-          
-          <div className="bg-black/20 backdrop-blur-xl rounded-xl border border-white/10 p-6">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-medium text-gray-400">Cashback Total</h3>
-              <CreditCard className="h-5 w-5 text-green-400" />
-            </div>
-            <p className="text-2xl font-bold text-white">{formatCurrency(totals.total_cashback_generated)}</p>
+            <p className="text-2xl font-semibold mt-2">{formatBRL(summary.gross_revenue)}</p>
+            <p className="text-[11px] text-white/75 mt-1">
+              {summary.orders_paid} pedido(s) aprovado(s)
+            </p>
           </div>
 
-          <div className="bg-black/20 backdrop-blur-xl rounded-xl border border-white/10 p-6">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-medium text-gray-400">Faturamento Cashmais (30%)</h3>
-              <Shield className="h-5 w-5 text-purple-400" />
+          <div className="bg-white border border-[#E5E5E5] p-5">
+            <div className="flex items-center justify-between text-[#767676] text-[11px] uppercase tracking-wider">
+              <span>Comissões Rede</span>
+              <Wallet className="w-4 h-4 text-[#8C8356]" />
             </div>
-            <p className="text-2xl font-bold text-white">{formatCurrency(totals.cashmais_revenue)}</p>
+            <p className="text-2xl font-semibold text-[#1A1A1A] mt-2">
+              {formatBRL(summary.total_commissions)}
+            </p>
+            <p className="text-[11px] text-[#767676] mt-1">
+              Indicação {formatBRL(summary.referral_commissions)} • Rede {formatBRL(summary.network_commissions)}
+            </p>
           </div>
 
-          <div className="bg-black/20 backdrop-blur-xl rounded-xl border border-white/10 p-6">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-medium text-gray-400">Cashback Afiliados (70%)</h3>
-              <Users className="h-5 w-5 text-orange-400" />
+          <div className="bg-white border border-[#E5E5E5] p-5">
+            <div className="flex items-center justify-between text-[#767676] text-[11px] uppercase tracking-wider">
+              <span>Margem Líquida</span>
+              <Award className="w-4 h-4 text-[#6F8241]" />
             </div>
-            <p className="text-2xl font-bold text-white">{formatCurrency(totals.affiliate_cashback)}</p>
+            <p className="text-2xl font-semibold text-[#1F361D] mt-2">
+              {formatBRL(summary.company_net_margin)}
+            </p>
+            <p className="text-[11px] text-[#767676] mt-1">
+              {marginPct}% após comissões
+            </p>
+          </div>
+
+          <div className="bg-white border border-[#E5E5E5] p-5">
+            <div className="flex items-center justify-between text-[#767676] text-[11px] uppercase tracking-wider">
+              <span>Pedidos</span>
+              <ShoppingBag className="w-4 h-4 text-[#1F361D]" />
+            </div>
+            <p className="text-2xl font-semibold text-[#1A1A1A] mt-2">
+              {summary.orders_paid + summary.orders_pending}
+            </p>
+            <p className="text-[11px] text-[#767676] mt-1">
+              {summary.orders_paid} pagos • {summary.orders_pending} aguardando
+            </p>
+          </div>
+
+          <div className="bg-white border border-[#E5E5E5] p-5">
+            <div className="flex items-center justify-between text-[#767676] text-[11px] uppercase tracking-wider">
+              <span>Novos Participantes</span>
+              <Users className="w-4 h-4 text-[#6F8241]" />
+            </div>
+            <p className="text-2xl font-semibold text-[#1A1A1A] mt-2">
+              {summary.new_affiliates}
+            </p>
+            <p className="text-[11px] text-[#767676] mt-1">
+              Saques pagos: {formatBRL(summary.withdrawals_paid)}
+            </p>
           </div>
         </div>
 
-        <div className="bg-black/20 backdrop-blur-xl rounded-xl border border-white/10 p-6 mb-8">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-            <div>
-              <label className="block text-sm text-gray-400 mb-2">Empresa</label>
-              <select value={companyId} onChange={e => { setCompanyId(e.target.value); setPagination(p => ({ ...p, page: 1 })); }} className="w-full bg-black/20 border border-white/10 rounded-lg text-white px-3 py-2">
-                <option value="">Todas</option>
-                {companies.map(c => (
-                  <option key={c.id} value={c.id}>{c.nome_fantasia}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm text-gray-400 mb-2">Período</label>
-              <div className="flex items-center space-x-2">
-                <Calendar className="h-5 w-5 text-gray-400" />
-                <select value={range} onChange={e => { setRange(e.target.value); setPagination(p => ({ ...p, page: 1 })); }} className="flex-1 bg-black/20 border border-white/10 rounded-lg text-white px-3 py-2">
-                  <option value="today">Hoje</option>
-                  <option value="yesterday">Ontem</option>
-                  <option value="7">Últimos 7 dias</option>
-                  <option value="15">Últimos 15 dias</option>
-                  <option value="30">Últimos 30 dias</option>
-                  <option value="custom">Personalizado</option>
-                </select>
+        {/* Linha 1 de Gráficos: Evolução Diária (Área) + Receita por Origem (Rosca) */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 bg-white border border-[#E5E5E5] p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-[#767676]">
+                  Evolução Diária
+                </p>
+                <h2 className="text-base font-semibold text-[#1A1A1A]">
+                  Faturamento × Comissões Distribuídas
+                </h2>
+              </div>
+              <div className="flex items-center gap-4 text-[11px] text-[#555555]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#1F361D]" />
+                  Faturamento
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#8C8356]" />
+                  Comissões
+                </span>
               </div>
             </div>
-            {range === 'custom' && (
-              <>
-                <div>
-                  <label className="block text-sm text-gray-400 mb-2">Início</label>
-                  <input type="date" value={customStart} onChange={e => setCustomStart(e.target.value)} className="w-full bg-black/20 border border-white/10 rounded-lg text-white px-3 py-2" />
+
+            <div className="h-72 w-full">
+              {loading ? (
+                <div className="h-full flex items-center justify-center">
+                  <div className="w-7 h-7 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
                 </div>
-                <div>
-                  <label className="block text-sm text-gray-400 mb-2">Fim</label>
-                  <input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)} className="w-full bg-black/20 border border-white/10 rounded-lg text-white px-3 py-2" />
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={data.daily_series}
+                    margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                  >
+                    <defs>
+                      <linearGradient id="organoRevGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#1F361D" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#1F361D" stopOpacity={0.02} />
+                      </linearGradient>
+                      <linearGradient id="organoCommGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#8C8356" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#8C8356" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#EFEFEF" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11, fill: '#767676' }}
+                      axisLine={{ stroke: '#E5E5E5' }}
+                      tickLine={false}
+                      minTickGap={20}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#767676' }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v) => `R$${v}`}
+                      width={60}
+                    />
+                    <Tooltip
+                      formatter={(value: any, name: any) => [
+                        formatBRL(Number(value || 0)),
+                        name === 'revenue' ? 'Faturamento' : 'Comissões',
+                      ]}
+                      contentStyle={{
+                        backgroundColor: '#FFFFFF',
+                        borderColor: '#E5E5E5',
+                        fontSize: '12px',
+                        borderRadius: '0px',
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="revenue"
+                      stroke="#1F361D"
+                      strokeWidth={2.2}
+                      fill="url(#organoRevGrad)"
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="commissions"
+                      stroke="#8C8356"
+                      strokeWidth={2}
+                      fill="url(#organoCommGrad)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#E5E5E5] p-6 flex flex-col justify-between space-y-4">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-[#767676]">
+                Composição da Receita
+              </p>
+              <h2 className="text-base font-semibold text-[#1A1A1A] flex items-center gap-2">
+                <PieChartIcon className="w-4 h-4 text-[#6F8241]" />
+                <span>Loja vs. Kits de Adesão</span>
+              </h2>
+            </div>
+
+            <div className="h-52 w-full">
+              {totalSplit > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={revenueSplit}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={56}
+                      outerRadius={82}
+                      paddingAngle={3}
+                      dataKey="value"
+                    >
+                      {revenueSplit.map((_, idx) => (
+                        <Cell key={idx} fill={DONUT_COLORS[idx % DONUT_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(value: any) => formatBRL(Number(value || 0))}
+                      contentStyle={{
+                        backgroundColor: '#FFFFFF',
+                        borderColor: '#E5E5E5',
+                        fontSize: '12px',
+                        borderRadius: '0px',
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center text-xs text-[#767676]">
+                  Sem vendas pagas neste período
                 </div>
-              </>
-            )}
-            <div className="flex items-center space-x-2 justify-end">
-              <button onClick={generateReportPDF} className="bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 border border-blue-500/30 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200">
-                <FileDown className="h-4 w-4 inline mr-2" /> Exportar PDF
-              </button>
-              <button onClick={generateBoletosPDF} className="bg-green-500/20 text-green-400 hover:bg-green-500/30 border border-green-500/30 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200">
-                <Printer className="h-4 w-4 inline mr-2" /> Emitir Boletos
-              </button>
+              )}
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-[#F0F0F0] text-xs">
+              {revenueSplit.map((item, idx) => {
+                const pct = totalSplit > 0 ? ((item.value / totalSplit) * 100).toFixed(1) : '0.0';
+                return (
+                  <div key={item.name} className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-2 text-[#4A4A4A]">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: DONUT_COLORS[idx] }}
+                      />
+                      {item.name}
+                    </span>
+                    <span className="font-semibold text-[#1A1A1A]">
+                      {formatBRL(item.value)}{' '}
+                      <span className="text-[#767676] font-normal">({pct}%)</span>
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
 
-        <div className="bg-black/20 backdrop-blur-xl rounded-xl border border-white/10 p-6">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl font-semibold text-white">Resultados</h2>
-            <div className="flex items-center space-x-4 text-sm text-gray-400">
-              <span>Total: {pagination.total}</span>
-              <span>Compras: {formatCurrency(totals.total_purchase_value)}</span>
-              <span>Cashback: {formatCurrency(totals.total_cashback_generated)}</span>
+        {/* Linha 2 de Gráficos: Top Produtos Mais Vendidos + Resumo Comissões & Saques */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white border border-[#E5E5E5] p-6 space-y-4">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-[#767676]">
+                Desempenho de Catálogo
+              </p>
+              <h2 className="text-base font-semibold text-[#1A1A1A] flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-[#1F361D]" />
+                <span>Produtos Mais Vendidos (R$)</span>
+              </h2>
+            </div>
+
+            <div className="h-64 w-full">
+              {topProductsChart.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={topProductsChart}
+                    layout="vertical"
+                    margin={{ top: 4, right: 20, left: 10, bottom: 4 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#EFEFEF" horizontal={false} />
+                    <XAxis
+                      type="number"
+                      tick={{ fontSize: 11, fill: '#767676' }}
+                      tickFormatter={(v) => `R$${v}`}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="shortName"
+                      width={145}
+                      tick={{ fontSize: 11, fill: '#1A1A1A' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      formatter={(value: any, _name: any, props: any) => [
+                        `${formatBRL(Number(value || 0))} (${props?.payload?.quantity || 0} un.)`,
+                        'Vendas',
+                      ]}
+                      contentStyle={{
+                        backgroundColor: '#FFFFFF',
+                        borderColor: '#E5E5E5',
+                        fontSize: '12px',
+                        borderRadius: '0px',
+                      }}
+                    />
+                    <Bar dataKey="revenue" fill="#6F8241" barSize={20} radius={[0, 2, 2, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center text-xs text-[#767676]">
+                  Nenhum produto vendido no período selecionado.
+                </div>
+              )}
             </div>
           </div>
 
-          {isLoading ? (
-            <div className="text-center py-8">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white mx-auto"></div>
+          <div className="bg-white border border-[#E5E5E5] p-6 space-y-5">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-[#767676]">
+                Saúde Financeira da Rede
+              </p>
+              <h2 className="text-base font-semibold text-[#1A1A1A]">
+                Distribuição de Comissões &amp; Saques PIX
+              </h2>
             </div>
-          ) : purchases.length === 0 ? (
-            <div className="text-center py-8 text-gray-400">Nenhum registro encontrado</div>
+
+            <div className="space-y-4">
+              {[
+                {
+                  label: 'Comissões de Indicação Direta',
+                  value: summary.referral_commissions,
+                  base: Math.max(summary.total_commissions, 1),
+                  color: '#1F361D',
+                },
+                {
+                  label: 'Comissões da Rede (10 Níveis)',
+                  value: summary.network_commissions,
+                  base: Math.max(summary.total_commissions, 1),
+                  color: '#6F8241',
+                },
+                {
+                  label: 'Saques PIX Pagos no Período',
+                  value: summary.withdrawals_paid,
+                  base: Math.max(summary.withdrawals_paid + summary.withdrawals_pending, 1),
+                  color: '#8C8356',
+                },
+                {
+                  label: 'Saques PIX Pendentes (a pagar dias 5–10)',
+                  value: summary.withdrawals_pending,
+                  base: Math.max(summary.withdrawals_paid + summary.withdrawals_pending, 1),
+                  color: '#C5B98E',
+                },
+              ].map((row) => {
+                const pct = Math.min(100, Math.round((Number(row.value || 0) / row.base) * 100));
+                return (
+                  <div key={row.label} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[#4A4A4A]">{row.label}</span>
+                      <span className="font-semibold text-[#1A1A1A]">{formatBRL(row.value)}</span>
+                    </div>
+                    <div className="w-full h-2 bg-[#F0F0F0] overflow-hidden">
+                      <div
+                        className="h-full transition-all duration-500"
+                        style={{ width: `${row.value > 0 ? Math.max(4, pct) : 0}%`, backgroundColor: row.color }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Tabela de Pedidos */}
+        <div className="bg-white border border-[#E5E5E5]">
+          <div className="px-6 py-4 border-b border-[#E5E5E5] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#1A1A1A]">
+                Pedidos do Período ({data.orders.length})
+              </h2>
+              <p className="text-xs text-[#767676]">
+                Listagem detalhada de vendas da loja e kits de adesão
+              </p>
+            </div>
+            <span className="text-xs text-[#555555]">
+              Total aprovado: <strong className="text-[#1F361D]">{formatBRL(summary.gross_revenue)}</strong>
+            </span>
+          </div>
+
+          {loading ? (
+            <div className="p-12 flex justify-center">
+              <div className="w-7 h-7 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
+            </div>
+          ) : data.orders.length === 0 ? (
+            <div className="p-12 text-center text-xs text-[#767676]">
+              Nenhum pedido encontrado para os filtros selecionados.
+            </div>
           ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b border-white/10">
-                      <th className="text-left text-sm font-medium text-gray-400 pb-3">Seleção</th>
-                      <th className="text-left text-sm font-medium text-gray-400 pb-3">Empresa</th>
-                      <th className="text-left text-sm font-medium text-gray-400 pb-3">Data</th>
-                      <th className="text-left text-sm font-medium text-gray-400 pb-3">Valor</th>
-                      <th className="text-left text-sm font-medium text-gray-400 pb-3">Cashback</th>
-                      <th className="text-left text-sm font-medium text-gray-400 pb-3">Cupom</th>
-                      <th className="text-left text-sm font-medium text-gray-400 pb-3">Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {purchases.map(row => (
-                      <tr key={row.id} className="border-b border-white/5">
-                        <td className="py-3">
-                          <button onClick={() => toggleSelect(row.id)} className={`border px-3 py-1 rounded-lg text-xs font-medium transition-all duration-200 ${selected[row.id] ? 'bg-green-500/20 text-green-400 border-green-500/30' : 'bg-white/5 text-gray-400 border-white/10 hover:bg-white/10'}`}>
-                            <CheckSquare className="h-3 w-3" />
-                          </button>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#E5E5E5] bg-[#FAF9F6] text-[11px] uppercase tracking-wider text-[#767676]">
+                    <th className="py-3 px-4">Pedido</th>
+                    <th className="py-3 px-3">Tipo</th>
+                    <th className="py-3 px-3">Cliente</th>
+                    <th className="py-3 px-3">Data</th>
+                    <th className="py-3 px-3">Status</th>
+                    <th className="py-3 px-4 text-right">Valor</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F0F0F0]">
+                  {data.orders.map((o) => {
+                    const isPaid = o.payment_status === 'approved';
+                    const isCancelled = o.status === 'cancelled';
+                    return (
+                      <tr key={o.id} className="hover:bg-[#FAF9F6]/70">
+                        <td className="py-3 px-4 font-mono font-medium text-[#1A1A1A]">
+                          #{o.order_number}
                         </td>
-                        <td className="py-3 text-sm text-white">{row.companies?.nome_fantasia || row.company_id}</td>
-                        <td className="py-3 text-sm text-gray-300">{formatDate(row.purchase_date)}</td>
-                        <td className="py-3 text-sm text-white font-medium">{formatCurrency(Number(row.purchase_value || 0))}</td>
-                        <td className="py-3 text-sm text-green-400 font-medium">{formatCurrency(Number(row.cashback_generated || 0))}</td>
-                        <td className="py-3 text-sm text-gray-300 font-mono">{row.customer_coupon || '-'}</td>
-                        <td className="py-3 text-sm">
-                          <button
-                            onClick={() => openGenerateModal(row.company_id)}
-                            disabled={!totalsByCompany[row.company_id] || (totalsByCompany[row.company_id] || 0) <= 0}
-                            className="border px-3 py-1 rounded-lg text-xs font-medium transition-all duration-200 bg-blue-500/20 text-blue-400 border-blue-500/30 hover:bg-blue-500/30 disabled:opacity-50 disabled:cursor-not-allowed"
+                        <td className="py-3 px-3">
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                              o.order_type === 'registration_kit'
+                                ? 'bg-[#8C8356]/15 text-[#6b643f]'
+                                : 'bg-[#1F361D]/10 text-[#1F361D]'
+                            }`}
                           >
-                            Gerar Boleto
-                          </button>
+                            {o.order_type === 'registration_kit' ? 'Kit Cadastro' : 'Loja'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          <p className="font-medium text-[#1A1A1A]">{o.customer_name}</p>
+                          <p className="text-[11px] text-[#767676]">{o.customer_email}</p>
+                        </td>
+                        <td className="py-3 px-3 text-[#555555]">
+                          {new Date(o.created_at).toLocaleString('pt-BR')}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                              isPaid
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : isCancelled
+                                  ? 'bg-red-50 text-red-700 border border-red-200'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {isPaid ? 'Pago' : isCancelled ? 'Cancelado' : 'Aguardando'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-semibold text-[#1A1A1A]">
+                          {formatBRL(Number(o.total_amount || 0))}
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {pagination.totalPages > 1 && (
-                <div className="flex items-center justify-between mt-6 pt-6 border-t border-white/10">
-                  <div className="text-sm text-gray-400">Página {pagination.page} de {pagination.totalPages}</div>
-                  <div className="flex items-center space-x-2">
-                    <button onClick={() => setPagination(prev => ({ ...prev, page: prev.page - 1 }))} disabled={pagination.page === 1} className="bg-white/5 border border-white/10 text-gray-400 hover:text-white hover:bg-white/10 px-3 py-2 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200">Anterior</button>
-                    <button onClick={() => setPagination(prev => ({ ...prev, page: prev.page + 1 }))} disabled={pagination.page === pagination.totalPages} className="bg-white/5 border border-white/10 text-gray-400 hover:text-white hover:bg-white/10 px-3 py-2 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200">Próxima</button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {selectedRows.length > 0 && (
-            <div className="mt-6 flex items-center justify-between">
-              <div className="text-sm text-gray-400">Selecionados: {selectedRows.length} | Empresas: {Object.keys(groupedByCompany).length}</div>
-              <button onClick={clearSelection} className="bg-white/5 border border-white/10 text-gray-400 hover:text-white hover:bg-white/10 px-3 py-2 rounded-lg text-sm">Limpar seleção</button>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
-        {showModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-            <div className="bg-black/80 border border-white/10 rounded-xl p-6 w-full max-w-md">
-              <h3 className="text-white text-lg font-semibold mb-4">Gerar Boleto</h3>
-              <p className="text-gray-300 text-sm mb-4">
-                Empresa: {companies.find(c => c.id === modalCompanyId!)?.nome_fantasia || modalCompanyId}
-              </p>
-              <p className="text-gray-300 text-sm mb-4">
-                Valor selecionado: {formatCurrency(totalsByCompany[modalCompanyId! || 0] || 0)}
-              </p>
-              <label className="block text-sm text-gray-400 mb-2">Vencimento</label>
-              <input
-                type="date"
-                value={modalDueDate}
-                onChange={e => setModalDueDate(e.target.value)}
-                className="w-full bg-black/20 border border-white/10 rounded-lg text-white px-3 py-2 mb-4"
-              />
-              {modalMessage && <div className="text-sm mb-3 text-gray-200">{modalMessage}</div>}
-              {boletoLink && (
-                <a href={boletoLink} target="_blank" rel="noreferrer" className="inline-block bg-green-500/20 text-green-400 border border-green-500/30 px-3 py-2 rounded-lg text-sm mr-2">
-                  Visualizar Boleto
-                </a>
-              )}
-              <div className="flex items-center justify-end space-x-2">
-                <button onClick={() => setShowModal(false)} className="bg-white/5 border border-white/10 text-gray-300 hover:text-white hover:bg-white/10 px-3 py-2 rounded-lg text-sm">Cancelar</button>
-                <button onClick={submitGenerateInvoice} disabled={modalLoading} className="bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 border border-blue-500/30 px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed">
-                  {modalLoading ? 'Gerando...' : 'Gerar'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </AdminLayout>
+  );
+}
+
+export default function Reports() {
+  return (
+    <WithAdminAuth>
+      <ReportsContent />
+    </WithAdminAuth>
   );
 }
