@@ -11,6 +11,7 @@ import {
   Users,
   ShoppingBag,
   Shield,
+  HelpCircle,
 } from 'lucide-react';
 import OrganoLogo from '@/react-app/components/OrganoLogo';
 import { useAuth } from '@/react-app/hooks/useAuth';
@@ -133,10 +134,17 @@ export default function StoreLayout({
   };
 
   const role = user?.profile?.role;
-  const whatsappClean = (storeSettings.whatsapp_number || '').replace(/\D/g, '');
-  const whatsappHref = whatsappClean
-    ? `https://wa.me/${whatsappClean}?text=${encodeURIComponent('Olá! Gostaria de informações sobre os produtos Organo Conecta.')}`
-    : '/contato';
+  const whatsappDigits = (storeSettings.whatsapp_number || '').replace(/\D/g, '');
+  const whatsappWithDdi =
+    whatsappDigits.length === 10 || whatsappDigits.length === 11
+      ? `55${whatsappDigits}`
+      : whatsappDigits;
+  const whatsappSupportMessage = encodeURIComponent(
+    'Olá! Preciso de suporte na plataforma Grupo Organo.'
+  );
+  const whatsappHref = whatsappWithDdi
+    ? `https://wa.me/${whatsappWithDdi}?text=${whatsappSupportMessage}`
+    : `https://wa.me/?text=${whatsappSupportMessage}`;
 
   const navLinks = [
     { to: '/', label: 'Início' },
@@ -311,12 +319,23 @@ export default function StoreLayout({
                 onClick={handleCartButtonClick}
                 className="relative p-1 text-[#1A1A1A] hover:text-[#1F361D] transition-colors"
                 aria-label="Carrinho de compras"
+                title="Carrinho de compras"
               >
                 <ShoppingCart className="w-[22px] h-[22px] stroke-[1.5]" />
                 <span className="absolute -top-1 -right-2 min-w-[17px] h-[17px] px-1 rounded-full bg-[#4A4A4A] text-white text-[10px] font-medium flex items-center justify-center leading-none">
                   {cartCount !== undefined ? cartCount : liveCartCount}
                 </span>
               </button>
+
+              {/* Ícone Central de Ajuda / Tutoriais */}
+              <Link
+                to="/tutoriais"
+                className="p-1 text-[#1A1A1A] hover:text-[#1F361D] transition-colors"
+                aria-label="Central de Ajuda e Tutoriais"
+                title="Central de Ajuda e Tutoriais"
+              >
+                <HelpCircle className="w-[22px] h-[22px] stroke-[1.5]" />
+              </Link>
             </div>
           </div>
         </div>
@@ -417,6 +436,7 @@ export default function StoreLayout({
             <ul className="space-y-2">
               <li><Link to="/" className="hover:text-[#1F361D]">Início</Link></li>
               <li><Link to="/produtos" className="hover:text-[#1F361D]">Produtos</Link></li>
+              <li><Link to="/tutoriais" className="hover:text-[#1F361D]">Tutoriais e Ajuda</Link></li>
               <li><Link to="/contato" className="hover:text-[#1F361D]">Contato</Link></li>
               <li><Link to="/cadastro" className="hover:text-[#1F361D]">Seja um Participante</Link></li>
             </ul>
@@ -466,12 +486,13 @@ export default function StoreLayout({
         </div>
       )}
 
-      {/* BOTÃO FLUTUANTE WHATSAPP (Canto inferior direito — igual aos prints) */}
+      {/* BOTÃO FLUTUANTE WHATSAPP (Canto inferior direito — sempre abre WhatsApp com mensagem de suporte) */}
       <a
         href={whatsappHref}
-        target={whatsappClean ? '_blank' : undefined}
-        rel={whatsappClean ? 'noopener noreferrer' : undefined}
+        target="_blank"
+        rel="noopener noreferrer"
         aria-label="Falar pelo WhatsApp"
+        title="Suporte via WhatsApp"
         className="fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105"
       >
         <svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">

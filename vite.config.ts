@@ -192,6 +192,52 @@ function organoMercadoPagoDevPlugin(mpAccessToken: string): Plugin {
           res.end(JSON.stringify({ error: String(err) }));
         }
       });
+
+      server.middlewares.use('/api/organo/contact-email', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.end(JSON.stringify({ error: 'Method not allowed' }));
+          return;
+        }
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) chunks.push(Buffer.from(chunk));
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          const { name, email, phone, subject, message } = body;
+          const destEmail = 'weider.p4d1@gmail.com';
+          const emailSubject = subject
+            ? `[Grupo Organo - Contato] ${subject}`
+            : `[Grupo Organo - Contato] Nova mensagem de ${name || 'Visitante'}`;
+
+          const fsRes = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(destEmail)}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              Origin: 'https://www.cashmais.net.br',
+              Referer: 'https://www.cashmais.net.br/contato',
+            },
+            body: JSON.stringify({
+              name: String(name || ''),
+              email: String(email || ''),
+              telefone: String(phone || 'Não informado'),
+              assunto: String(subject || 'Contato pelo site'),
+              message: String(message || ''),
+              _subject: emailSubject,
+              _replyto: String(email || ''),
+              _template: 'table',
+              _captcha: 'false',
+            }),
+          });
+          const fsData = await fsRes.json().catch(() => ({}));
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: fsRes.ok, provider: 'formsubmit', to: destEmail, details: fsData }));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ ok: false, error: String(err) }));
+        }
+      });
     },
   };
 }

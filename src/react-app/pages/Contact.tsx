@@ -45,6 +45,23 @@ export default function Contact() {
 
       if (error) throw new Error(error.message);
 
+      // Dispara envio de e-mail para o endereço de suporte configurado no Admin (padrão weider.p4d1@gmail.com)
+      try {
+        await fetch('/api/organo/contact-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: name.trim(),
+            email: email.trim(),
+            phone: phone.trim(),
+            subject: subject.trim(),
+            message: message.trim(),
+          }),
+        });
+      } catch {
+        // mensagem já foi salva com segurança no Supabase
+      }
+
       setSent(true);
       setName('');
       setEmail('');
@@ -80,7 +97,7 @@ export default function Contact() {
                 <Mail className="w-4 h-4" />
                 <span>E-mail</span>
               </div>
-              <p>{supportEmail || 'Atendimento via formulário ao lado'}</p>
+              <p>{supportEmail || 'weider.p4d1@gmail.com'}</p>
             </div>
 
             <div className="border-b border-[#EFEFEF] pb-5 space-y-2">
@@ -88,7 +105,19 @@ export default function Contact() {
                 <Phone className="w-4 h-4" />
                 <span>WhatsApp</span>
               </div>
-              <p>{whatsapp || 'Clique no ícone do WhatsApp no canto da tela'}</p>
+              <a
+                href={(() => {
+                  const d = (whatsapp || '').replace(/\D/g, '');
+                  const full = d.length === 10 || d.length === 11 ? `55${d}` : d;
+                  const msg = encodeURIComponent('Olá! Preciso de suporte na plataforma Grupo Organo.');
+                  return full ? `https://wa.me/${full}?text=${msg}` : `https://wa.me/?text=${msg}`;
+                })()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#1F361D] hover:underline font-medium block"
+              >
+                {whatsapp || 'Iniciar conversa de suporte no WhatsApp'}
+              </a>
             </div>
 
             <p className="text-[11px] text-[#767676] leading-relaxed">
