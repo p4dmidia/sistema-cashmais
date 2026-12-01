@@ -382,7 +382,7 @@ function ReportsContent() {
                   <div className="w-7 h-7 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
                 </div>
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={180}>
                   <AreaChart
                     data={data.daily_series}
                     margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
@@ -457,7 +457,7 @@ function ReportsContent() {
 
             <div className="h-52 w-full">
               {totalSplit > 0 ? (
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={180}>
                   <PieChart>
                     <Pie
                       data={revenueSplit}
@@ -528,7 +528,7 @@ function ReportsContent() {
 
             <div className="h-64 w-full">
               {topProductsChart.length > 0 ? (
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={180}>
                   <BarChart
                     data={topProductsChart}
                     layout="vertical"
