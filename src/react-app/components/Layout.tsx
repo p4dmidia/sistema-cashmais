@@ -7,6 +7,7 @@ import {
   DollarSign,
   Award,
   ShoppingBag,
+  PlayCircle,
   User,
   LogOut,
   Menu,
@@ -40,6 +41,7 @@ export default function Layout({ children, user, fullWidth = false }: LayoutProp
     { to: '/saque', icon: DollarSign, label: 'Saques' },
     { to: '/carreira', icon: Award, label: '7 Estrelas' },
     { to: '/meus-pedidos', icon: ShoppingBag, label: 'Pedidos' },
+    { to: '/tutoriais', icon: PlayCircle, label: 'Tutoriais' },
     { to: '/perfil', icon: User, label: 'Perfil' },
   ];
 
