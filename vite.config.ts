@@ -254,7 +254,7 @@ export default defineConfig(({ mode }) => {
       organoMercadoPagoDevPlugin(mpToken),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'maskable-icon.png'],
+        includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'maskable-icon.png', 'og-organo.png'],
         workbox: {
           maximumFileSizeToCacheInBytes: 5000000,
         },
@@ -262,9 +262,9 @@ export default defineConfig(({ mode }) => {
           enabled: false,
         },
         manifest: {
-          name: 'Organo Conecta - Produtos Naturais e Rede de Negócios',
-          short_name: 'Organo Conecta',
-          description: 'Loja oficial Organo Conecta com produtos naturais, benefícios em compras e plano de carreira.',
+          name: 'Grupo Organo — Organo Conecta',
+          short_name: 'Grupo Organo',
+          description: 'Loja oficial Grupo Organo — Organo Conecta com produtos naturais, comissões em rede e plano de carreira 7 Estrelas.',
           start_url: '/',
           theme_color: '#1F361D',
           background_color: '#ffffff',
