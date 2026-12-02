@@ -16,6 +16,9 @@ import {
 } from 'lucide-react';
 import StoreLayout from '@/react-app/components/StoreLayout';
 import OrganoPixPaymentBox, { type OrganoPixData } from '@/react-app/components/OrganoPixPaymentBox';
+import OrganoContractModal, {
+  ORGANO_CONTRACT_VERSION,
+} from '@/react-app/components/OrganoContractModal';
 import {
   type OrganoShippingOption,
   STORE_PICKUP_OPTION,
@@ -78,6 +81,7 @@ export default function Register() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
+  const [contractModalOpen, setContractModalOpen] = useState(false);
 
   // Indicação
   const [referralCode, setReferralCode] = useState('');
@@ -264,7 +268,16 @@ export default function Register() {
         p_selected_product_ids: selectedProductIds,
         p_shipping_address:
           deliveryMode === 'pickup'
-            ? { mode: 'RETIRADA', city: 'Santa Rosa', state: 'RS' }
+            ? {
+                mode: 'RETIRADA',
+                city: 'Santa Rosa',
+                state: 'RS',
+                contract_acceptance: {
+                  version: ORGANO_CONTRACT_VERSION,
+                  accepted_at: new Date().toISOString(),
+                  user_agent: navigator.userAgent,
+                },
+              }
             : {
                 cep: cep.trim(),
                 street: street.trim(),
@@ -273,6 +286,11 @@ export default function Register() {
                 neighborhood: neighborhood.trim(),
                 city: city.trim(),
                 state: stateUf.trim().toUpperCase(),
+                contract_acceptance: {
+                  version: ORGANO_CONTRACT_VERSION,
+                  accepted_at: new Date().toISOString(),
+                  user_agent: navigator.userAgent,
+                },
               },
         p_payment_method: paymentMethod,
         p_shipping_method:
@@ -827,25 +845,45 @@ export default function Register() {
                 </button>
               </div>
 
-              <label className="flex items-start gap-2.5 text-xs text-[#4A4A4A] cursor-pointer pt-2">
-                <input
-                  type="checkbox"
-                  checked={acceptTerms}
-                  onChange={(e) => setAcceptTerms(e.target.checked)}
-                  className="mt-0.5 accent-[#1F361D]"
-                />
-                <span>
-                  Li e aceito os{' '}
-                  <Link to="/termos" className="underline text-[#1F361D]">
-                    Termos de Uso
-                  </Link>{' '}
-                  e a{' '}
-                  <Link to="/privacidade" className="underline text-[#1F361D]">
-                    Política de Privacidade
-                  </Link>{' '}
-                  da Organo Conecta.
-                </span>
-              </label>
+              <div className="p-4 bg-[#FAF9F6] border border-[#E5E5E5] space-y-2.5">
+                <label className="flex items-start gap-2.5 text-xs text-[#333333] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptTerms}
+                    onChange={(e) => setAcceptTerms(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#1F361D] shrink-0"
+                  />
+                  <span>
+                    <strong>Li e concordo com os termos</strong> do{' '}
+                    <button
+                      type="button"
+                      onClick={() => setContractModalOpen(true)}
+                      className="underline font-semibold text-[#1F361D] hover:text-[#6F8241]"
+                    >
+                      Contrato de Adesão e Participação do Grupo Organo Conecta
+                    </button>
+                    , bem como os{' '}
+                    <Link to="/termos" target="_blank" className="underline text-[#1F361D]">
+                      Termos de Uso
+                    </Link>{' '}
+                    e a{' '}
+                    <Link to="/privacidade" target="_blank" className="underline text-[#1F361D]">
+                      Política de Privacidade
+                    </Link>
+                    .
+                  </span>
+                </label>
+
+                <div className="pl-6">
+                  <button
+                    type="button"
+                    onClick={() => setContractModalOpen(true)}
+                    className="text-[11px] font-medium text-[#1F361D] hover:underline"
+                  >
+                    Visualizar contrato completo ({ORGANO_CONTRACT_VERSION}) →
+                  </button>
+                </div>
+              </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-[#EFEFEF]">
                 <div className="space-y-0.5">
@@ -881,6 +919,12 @@ export default function Register() {
           </form>
         )}
       </div>
+
+      <OrganoContractModal
+        open={contractModalOpen}
+        onClose={() => setContractModalOpen(false)}
+        onAccept={() => setAcceptTerms(true)}
+      />
     </StoreLayout>
   );
 }
