@@ -344,7 +344,7 @@ export default defineConfig(({ mode }) => {
       organoMercadoPagoDevPlugin(mpToken, meToken, meOriginCep),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'maskable-icon.png', 'og-organo.png'],
+        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'maskable-icon.png', 'organo-logo.png', 'og-organo.png'],
         workbox: {
           maximumFileSizeToCacheInBytes: 5000000,
         },

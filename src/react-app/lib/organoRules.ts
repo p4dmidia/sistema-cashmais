@@ -224,3 +224,97 @@ export function calculateReferralBonus(settings: Pick<OrganoMlmSettings, 'regist
   }
   return Number(settings.referral_bonus_value.toFixed(2));
 }
+
+// ======================= GRUPOS / PERFIS DE COMISSÃO PERSONALIZADOS =======================
+
+export type CommissionMode = 'fixed_per_unit' | 'percentage';
+
+export interface OrganoCommissionProfile {
+  id: number;
+  name: string;
+  description: string | null;
+  commission_mode: CommissionMode;
+  is_active: boolean;
+  products_count: number;
+  levels: OrganoCommissionLevel[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export async function fetchAdminCommissionProfiles(): Promise<OrganoCommissionProfile[]> {
+  const adminToken = localStorage.getItem('admin_token') || '';
+  if (!adminToken) return [];
+
+  const { data, error } = await supabase.rpc('organo_admin_list_commission_profiles', {
+    p_session_token: adminToken,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Erro ao carregar grupos de comissão');
+  }
+
+  return Array.isArray(data)
+    ? data.map((p: any) => ({
+        id: Number(p.id),
+        name: String(p.name || ''),
+        description: p.description || null,
+        commission_mode: p.commission_mode === 'fixed_per_unit' ? 'fixed_per_unit' : 'percentage',
+        is_active: Boolean(p.is_active),
+        products_count: Number(p.products_count ?? 0),
+        levels: Array.isArray(p.levels)
+          ? p.levels.map((l: any) => ({
+              level: Number(l.level),
+              fixed_amount: Number(l.fixed_amount ?? 0),
+              reference_percentage: Number(l.reference_percentage ?? 0),
+              is_active: Boolean(l.is_active ?? true),
+            }))
+          : [],
+        created_at: p.created_at,
+        updated_at: p.updated_at,
+      }))
+    : [];
+}
+
+export async function saveAdminCommissionProfile(
+  profile: {
+    id?: number | null;
+    name: string;
+    description?: string | null;
+    commission_mode: CommissionMode;
+    is_active: boolean;
+  },
+  levels: OrganoCommissionLevel[]
+): Promise<OrganoCommissionProfile> {
+  const adminToken = localStorage.getItem('admin_token') || '';
+  if (!adminToken) {
+    throw new Error('Sessão administrativa não encontrada.');
+  }
+
+  const { data, error } = await supabase.rpc('organo_admin_save_commission_profile', {
+    p_session_token: adminToken,
+    p_profile: profile,
+    p_levels: levels,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Erro ao salvar grupo de comissão');
+  }
+
+  return data as OrganoCommissionProfile;
+}
+
+export async function deleteAdminCommissionProfile(profileId: number): Promise<void> {
+  const adminToken = localStorage.getItem('admin_token') || '';
+  if (!adminToken) {
+    throw new Error('Sessão administrativa não encontrada.');
+  }
+
+  const { error } = await supabase.rpc('organo_admin_delete_commission_profile', {
+    p_session_token: adminToken,
+    p_profile_id: profileId,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Erro ao excluir grupo de comissão');
+  }
+}

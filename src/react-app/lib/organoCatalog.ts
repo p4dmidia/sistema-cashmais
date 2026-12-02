@@ -13,6 +13,7 @@ export interface OrganoCategory {
 export interface OrganoProduct {
   id: number;
   category_id: number | null;
+  commission_profile_id: number | null;
   category?: OrganoCategory | null;
   name: string;
   slug: string;
@@ -71,6 +72,7 @@ function normalizeProduct(row: any): OrganoProduct {
   return {
     id: Number(row.id),
     category_id: row.category_id ? Number(row.category_id) : null,
+    commission_profile_id: row.commission_profile_id ? Number(row.commission_profile_id) : null,
     category: row.organo_categories || row.category || null,
     name: String(row.name || ''),
     slug: String(row.slug || ''),

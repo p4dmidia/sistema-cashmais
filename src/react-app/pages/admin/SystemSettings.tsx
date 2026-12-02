@@ -13,8 +13,10 @@ import {
   X,
   RefreshCw,
   Plus,
+  Layers,
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
+import CommissionProfilesTab from '@/react-app/components/admin/CommissionProfilesTab';
 import WithAdminAuth from './withAdminAuth';
 import {
   type OrganoMlmSettings,
@@ -30,7 +32,7 @@ import {
   calculateReferralBonus,
 } from '@/react-app/lib/organoRules';
 
-type SettingsTab = 'matrix' | 'registration' | 'calendar' | 'career' | 'store';
+type SettingsTab = 'matrix' | 'profiles' | 'registration' | 'calendar' | 'career' | 'store';
 
 function formatBRL(value: number): string {
   return new Intl.NumberFormat('pt-BR', {
@@ -251,6 +253,7 @@ function SystemSettingsContent() {
 
   const tabs: { id: SettingsTab; label: string; icon: typeof Users }[] = [
     { id: 'matrix', label: 'Matriz & Comissões', icon: Users },
+    { id: 'profiles', label: 'Grupos de Comissão', icon: Layers },
     { id: 'registration', label: 'Adesão & Indicação', icon: DollarSign },
     { id: 'calendar', label: 'Ativação, Pontos & Saques', icon: Calendar },
     { id: 'career', label: 'Plano de Carreira', icon: Award },
@@ -1225,7 +1228,13 @@ function SystemSettingsContent() {
               </div>
             )}
 
+            {/* ABA GRUPOS DE COMISSÃO PERSONALIZADOS */}
+            {activeTab === 'profiles' && (
+              <CommissionProfilesTab matrixDepth={settings.matrix_depth} />
+            )}
+
             {/* Rodapé de confirmação */}
+            {activeTab !== 'profiles' && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
               <p className="text-[11px] text-[#767676]">
                 {settings.updated_at
@@ -1251,6 +1260,7 @@ function SystemSettingsContent() {
                 )}
               </button>
             </div>
+            )}
           </>
         ) : null}
       </div>

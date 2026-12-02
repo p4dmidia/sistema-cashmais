@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
+import { Link } from 'react-router';
 import toast from 'react-hot-toast';
 import {
   Package,
@@ -14,9 +15,14 @@ import {
   Sparkles,
   Image as ImageIcon,
   RefreshCw,
+  Layers,
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import {
+  type OrganoCommissionProfile,
+  fetchAdminCommissionProfiles,
+} from '@/react-app/lib/organoRules';
 import {
   type OrganoProduct,
   type OrganoCategory,
@@ -39,6 +45,7 @@ const EMPTY_PRODUCT: Partial<OrganoProduct> = {
   slug: '',
   sku: '',
   category_id: null,
+  commission_profile_id: null,
   short_description: '',
   description: '',
   main_image_url: '',
@@ -65,6 +72,7 @@ function ProductsManagementContent() {
   const [activeTab, setActiveTab] = useState<Tab>('products');
   const [products, setProducts] = useState<OrganoProduct[]>([]);
   const [categories, setCategories] = useState<OrganoCategory[]>([]);
+  const [commissionProfiles, setCommissionProfiles] = useState<OrganoCommissionProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filterKit, setFilterKit] = useState<'all' | 'kit' | 'active' | 'inactive'>('all');
@@ -94,9 +102,14 @@ function ProductsManagementContent() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [prods, cats] = await Promise.all([fetchAdminProducts(), fetchAdminCategories()]);
+      const [prods, cats, profs] = await Promise.all([
+        fetchAdminProducts(),
+        fetchAdminCategories(),
+        fetchAdminCommissionProfiles().catch(() => []),
+      ]);
       setProducts(prods);
       setCategories(cats);
+      setCommissionProfiles(profs);
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao carregar catálogo do Supabase.');
     } finally {
@@ -475,7 +488,11 @@ function ProductsManagementContent() {
                           <td className="py-3 px-3 whitespace-nowrap">
                             <p className="font-semibold text-[#1F361D]">{formatBRL(p.member_price)}</p>
                             <p className="text-[10px] text-[#767676]">
-                              {p.commission_enabled ? 'Gera MMN' : 'Sem MMN'}
+                              {!p.commission_enabled
+                                ? 'Sem comissão'
+                                : p.commission_profile_id
+                                  ? commissionProfiles.find((cp) => cp.id === p.commission_profile_id)?.name || 'Grupo personalizado'
+                                  : 'Regra Padrão'}
                             </p>
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap font-medium text-[#1A1A1A]">
@@ -976,6 +993,87 @@ function ProductsManagementContent() {
                   <span>Exibir em Mais Vendidos</span>
                 </label>
               </div>
+
+              {/* Grupo / Regra de Comissão Personalizada */}
+              {form.commission_enabled && (
+                <div className="p-4 bg-[#FAF9F6] border border-[#E5E5E5] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-[#1A1A1A] inline-flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-[#1F361D]" />
+                      <span>Grupo / Regra de Comissão</span>
+                    </label>
+                    <Link
+                      to="/admin/settings"
+                      className="text-[11px] text-[#1F361D] hover:underline font-medium"
+                    >
+                      Gerenciar grupos →
+                    </Link>
+                  </div>
+
+                  <select
+                    value={form.commission_profile_id || ''}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        commission_profile_id: e.target.value ? Number(e.target.value) : null,
+                      }))
+                    }
+                    className="organo-input bg-white text-xs"
+                  >
+                    <option value="">Usar Regra Padrão do Site (Global)</option>
+                    {commissionProfiles.map((cp) => (
+                      <option key={cp.id} value={cp.id}>
+                        {cp.name}
+                        {!cp.is_active ? ' (Inativo)' : ''}
+                      </option>
+                    ))}
+                  </select>
+
+                  {(() => {
+                    const selectedProfile = commissionProfiles.find(
+                      (cp) => cp.id === form.commission_profile_id
+                    );
+                    if (!selectedProfile) {
+                      return (
+                        <p className="text-[11px] text-[#767676]">
+                          Seguindo a tabela global configurada em <strong>Regras &amp; Configs → Matriz &amp; Comissões</strong>.
+                        </p>
+                      );
+                    }
+                    const totalPct = selectedProfile.levels.reduce(
+                      (s, l) => s + Number(l.reference_percentage || 0),
+                      0
+                    );
+                    const totalFixed = selectedProfile.levels.reduce(
+                      (s, l) => s + Number(l.fixed_amount || 0),
+                      0
+                    );
+                    const memberPrice = Number(form.member_price || 0);
+                    const estimatedBRL =
+                      selectedProfile.commission_mode === 'percentage'
+                        ? (memberPrice * totalPct) / 100
+                        : totalFixed;
+                    const activeLvls = selectedProfile.levels.filter((l) =>
+                      selectedProfile.commission_mode === 'percentage'
+                        ? l.reference_percentage > 0
+                        : l.fixed_amount > 0
+                    ).length;
+
+                    return (
+                      <p className="text-[11px] text-[#1F361D] bg-white border border-[#1F361D]/20 px-3 py-2">
+                        <strong>Prévia ({selectedProfile.name}):</strong> distribui{' '}
+                        <strong>
+                          {selectedProfile.commission_mode === 'percentage'
+                            ? `${totalPct.toFixed(2)}% (${formatBRL(estimatedBRL)})`
+                            : formatBRL(estimatedBRL)}
+                        </strong>{' '}
+                        em <strong>{activeLvls} nível(is)</strong> sobre o preço participante de{' '}
+                        <strong>{formatBRL(memberPrice)}</strong>.
+                      </p>
+                    );
+                  })()}
+                </div>
+              )}
 
               {/* Descrições */}
               <div className="space-y-3">
