@@ -25,8 +25,6 @@ import {
   BarChart,
   Bar,
 } from 'recharts';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
 import { supabase } from '@/react-app/lib/supabase';
@@ -162,8 +160,12 @@ function ReportsContent() {
     [data.top_products]
   );
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
     try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
       const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
       const periodLabel = days === 0 ? 'Todo o período' : `Últimos ${days} dias`;
 

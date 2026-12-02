@@ -9,14 +9,153 @@ export interface AuthUser {
   cpf?: string;
   phone?: string;
   referral_code?: string;
+  username?: string;
   profile?: {
     role: string;
   };
 }
 
+// ======================= SHARED IN-MEMORY SESSION CACHE =======================
+// Keyed strictly by token so account switches or logouts never serve stale sessions.
+const SESSION_FRESH_MS = 2 * 60 * 1000; // 2 min before silent background revalidation
+
+let cachedAdmin: { token: string; user: AuthUser; fetchedAt: number } | null = null;
+let cachedAffiliate: { token: string; user: AuthUser; fetchedAt: number } | null = null;
+let inFlightAdmin: { token: string; promise: Promise<AuthUser | null> } | null = null;
+let inFlightAffiliate: { token: string; promise: Promise<AuthUser | null> } | null = null;
+
+export function clearAuthCache() {
+  cachedAdmin = null;
+  cachedAffiliate = null;
+  inFlightAdmin = null;
+  inFlightAffiliate = null;
+}
+
+export function getCachedAdminUser(): AuthUser | null {
+  const token = localStorage.getItem('admin_token');
+  if (!token || !cachedAdmin || cachedAdmin.token !== token) return null;
+  return cachedAdmin.user;
+}
+
+export function getCachedAffiliateUser(): AuthUser | null {
+  const token = localStorage.getItem('affiliate_token');
+  if (!token || !cachedAffiliate || cachedAffiliate.token !== token) return null;
+  return cachedAffiliate.user;
+}
+
+export async function verifyAdminSession(forceRefresh = false): Promise<AuthUser | null> {
+  const token = localStorage.getItem('admin_token');
+  if (!token) {
+    cachedAdmin = null;
+    return null;
+  }
+
+  if (
+    !forceRefresh &&
+    cachedAdmin &&
+    cachedAdmin.token === token &&
+    Date.now() - cachedAdmin.fetchedAt < SESSION_FRESH_MS
+  ) {
+    return cachedAdmin.user;
+  }
+
+  if (inFlightAdmin && inFlightAdmin.token === token) {
+    return inFlightAdmin.promise;
+  }
+
+  const promise = (async (): Promise<AuthUser | null> => {
+    try {
+      const response = await authenticatedFetch('/api/admin/me');
+      if (response.ok) {
+        const data = await response.json();
+        const adminUser: AuthUser = { ...data.admin, profile: { role: 'admin' } };
+        cachedAdmin = { token, user: adminUser, fetchedAt: Date.now() };
+        return adminUser;
+      }
+      if (response.status === 401) {
+        localStorage.removeItem('admin_token');
+        cachedAdmin = null;
+      }
+      return null;
+    } catch (err) {
+      console.error('Admin auth check error:', err);
+      return cachedAdmin && cachedAdmin.token === token ? cachedAdmin.user : null;
+    } finally {
+      if (inFlightAdmin?.token === token) inFlightAdmin = null;
+    }
+  })();
+
+  inFlightAdmin = { token, promise };
+  return promise;
+}
+
+export async function verifyAffiliateSession(forceRefresh = false): Promise<AuthUser | null> {
+  const token = localStorage.getItem('affiliate_token');
+  if (!token) {
+    cachedAffiliate = null;
+    return null;
+  }
+
+  if (
+    !forceRefresh &&
+    cachedAffiliate &&
+    cachedAffiliate.token === token &&
+    Date.now() - cachedAffiliate.fetchedAt < SESSION_FRESH_MS
+  ) {
+    return cachedAffiliate.user;
+  }
+
+  if (inFlightAffiliate && inFlightAffiliate.token === token) {
+    return inFlightAffiliate.promise;
+  }
+
+  const promise = (async (): Promise<AuthUser | null> => {
+    try {
+      const response = await authenticatedFetch('/api/affiliate/me');
+      if (response.ok) {
+        const data = await response.json();
+        const affUser: AuthUser = { ...data, profile: { role: 'affiliate' } };
+        cachedAffiliate = { token, user: affUser, fetchedAt: Date.now() };
+        return affUser;
+      }
+      if (response.status === 401) {
+        localStorage.removeItem('affiliate_token');
+        localStorage.removeItem('affiliate_user');
+        cachedAffiliate = null;
+      }
+      return null;
+    } catch (err) {
+      console.error('Affiliate auth check error:', err);
+      return cachedAffiliate && cachedAffiliate.token === token ? cachedAffiliate.user : null;
+    } finally {
+      if (inFlightAffiliate?.token === token) inFlightAffiliate = null;
+    }
+  })();
+
+  inFlightAffiliate = { token, promise };
+  return promise;
+}
+
+function getInitialCachedUser(): AuthUser | null {
+  if (typeof window === 'undefined') return null;
+  const isAdminRoute = window.location.pathname.startsWith('/admin');
+  if (isAdminRoute) {
+    return getCachedAdminUser() || getCachedAffiliateUser();
+  }
+  return getCachedAffiliateUser() || getCachedAdminUser();
+}
+
 export function useAuth() {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialUser = getInitialCachedUser();
+  const [user, setUser] = useState<AuthUser | null>(initialUser);
+  const [loading, setLoading] = useState<boolean>(() => {
+    if (initialUser) return false;
+    if (typeof window === 'undefined') return true;
+    const hasAnyToken = Boolean(
+      localStorage.getItem('admin_token') || localStorage.getItem('affiliate_token')
+    );
+    return hasAnyToken;
+  });
 
   useEffect(() => {
     checkAuth();
@@ -32,44 +171,37 @@ export function useAuth() {
       const adminToken = localStorage.getItem('admin_token');
       const affToken = localStorage.getItem('affiliate_token');
 
+      if (!adminToken && !affToken) {
+        setUser(null);
+        setLoading(false);
+        return;
+      }
+
       // Em rotas /admin verifica admin primeiro; nas demais verifica participante primeiro
       if (isAdminRoute && adminToken) {
-        const response = await authenticatedFetch('/api/admin/me');
-        if (response.ok) {
-          const data = await response.json();
-          setUser({ ...data.admin, profile: { role: 'admin' } });
+        const adminUser = await verifyAdminSession();
+        if (adminUser) {
+          setUser(adminUser);
           setLoading(false);
           return;
-        }
-        if (response.status === 401) {
-          localStorage.removeItem('admin_token');
         }
       }
 
       if (affToken) {
-        const response = await authenticatedFetch('/api/affiliate/me');
-        if (response.ok) {
-          const data = await response.json();
-          setUser({ ...data, profile: { role: 'affiliate' } });
+        const affUser = await verifyAffiliateSession();
+        if (affUser) {
+          setUser(affUser);
           setLoading(false);
           return;
-        }
-        if (response.status === 401) {
-          localStorage.removeItem('affiliate_token');
-          localStorage.removeItem('affiliate_user');
         }
       }
 
       if (!isAdminRoute && adminToken) {
-        const response = await authenticatedFetch('/api/admin/me');
-        if (response.ok) {
-          const data = await response.json();
-          setUser({ ...data.admin, profile: { role: 'admin' } });
+        const adminUser = await verifyAdminSession();
+        if (adminUser) {
+          setUser(adminUser);
           setLoading(false);
           return;
-        }
-        if (response.status === 401) {
-          localStorage.removeItem('admin_token');
         }
       }
 
@@ -93,6 +225,7 @@ export function useAuth() {
     localStorage.removeItem('admin_token');
     localStorage.removeItem('company_token');
     localStorage.removeItem('cashier_token');
+    clearAuthCache();
     setUser(null);
 
     window.location.href = role === 'admin' ? '/admin/login' : '/login';

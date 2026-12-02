@@ -119,12 +119,25 @@ function getAdminToken(): string {
   return t;
 }
 
+let cachedParticipantDashboard: { token: string; data: OrganoParticipantDashboard } | null = null;
+
+export function getCachedParticipantDashboard(): OrganoParticipantDashboard | null {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('affiliate_token') || '' : '';
+  if (!token || !cachedParticipantDashboard || cachedParticipantDashboard.token !== token) {
+    return null;
+  }
+  return cachedParticipantDashboard.data;
+}
+
 export async function fetchParticipantDashboard(): Promise<OrganoParticipantDashboard> {
+  const token = getAffToken();
   const { data, error } = await supabase.rpc('organo_get_participant_dashboard', {
-    p_affiliate_token: getAffToken(),
+    p_affiliate_token: token,
   });
   if (error) throw new Error(error.message);
-  return data as OrganoParticipantDashboard;
+  const parsed = data as OrganoParticipantDashboard;
+  cachedParticipantDashboard = { token, data: parsed };
+  return parsed;
 }
 
 export async function fetchWalletStatement(entryType = 'all', limit = 150): Promise<OrganoWalletEntry[]> {

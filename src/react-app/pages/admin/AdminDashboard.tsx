@@ -54,34 +54,51 @@ interface TopProduct {
 
 const CONVERSION_COLORS = ['#1F361D', '#D97706'];
 
+const DEFAULT_ADMIN_METRICS = {
+  totalRevenuePaid: 0,
+  storeRevenue: 0,
+  registrationRevenue: 0,
+  totalCommissions: 0,
+  companyNetMargin: 0,
+  ordersPaid: 0,
+  ordersAwaitingPayment: 0,
+  totalOrders: 0,
+  newAffiliates14d: 0,
+  activeProducts: 0,
+  starterKitProducts: 0,
+  pendingWithdrawalsCount: 0,
+  pendingWithdrawalsAmount: 0,
+  pendingAwardsCount: 0,
+};
+
+let cachedAdminDashboard: {
+  token: string;
+  metrics: typeof DEFAULT_ADMIN_METRICS;
+  recentOrders: OrganoOrder[];
+  dailySeries: DailyPoint[];
+  topProducts: TopProduct[];
+} | null = null;
+
+function getInitialAdminDashboardCache() {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') || '' : '';
+  if (!token || !cachedAdminDashboard || cachedAdminDashboard.token !== token) return null;
+  return cachedAdminDashboard;
+}
+
 function AdminDashboardContent() {
-  const [loading, setLoading] = useState(true);
-  const [recentOrders, setRecentOrders] = useState<OrganoOrder[]>([]);
-  const [dailySeries, setDailySeries] = useState<DailyPoint[]>([]);
-  const [topProducts, setTopProducts] = useState<TopProduct[]>([]);
-  const [metrics, setMetrics] = useState({
-    totalRevenuePaid: 0,
-    storeRevenue: 0,
-    registrationRevenue: 0,
-    totalCommissions: 0,
-    companyNetMargin: 0,
-    ordersPaid: 0,
-    ordersAwaitingPayment: 0,
-    totalOrders: 0,
-    newAffiliates14d: 0,
-    activeProducts: 0,
-    starterKitProducts: 0,
-    pendingWithdrawalsCount: 0,
-    pendingWithdrawalsAmount: 0,
-    pendingAwardsCount: 0,
-  });
+  const initialCache = getInitialAdminDashboardCache();
+  const [loading, setLoading] = useState(!initialCache);
+  const [recentOrders, setRecentOrders] = useState<OrganoOrder[]>(initialCache?.recentOrders || []);
+  const [dailySeries, setDailySeries] = useState<DailyPoint[]>(initialCache?.dailySeries || []);
+  const [topProducts, setTopProducts] = useState<TopProduct[]>(initialCache?.topProducts || []);
+  const [metrics, setMetrics] = useState(initialCache?.metrics || DEFAULT_ADMIN_METRICS);
 
   useEffect(() => {
-    loadDashboard();
+    loadDashboard(Boolean(initialCache));
   }, []);
 
-  const loadDashboard = async () => {
-    setLoading(true);
+  const loadDashboard = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const adminToken = localStorage.getItem('admin_token') || '';
       const [orders, products, withdrawals, awards, reportRes] = await Promise.all([
@@ -110,7 +127,7 @@ function AdminDashboardContent() {
 
       const summary = reportRes?.summary || {};
 
-      setMetrics({
+      const nextMetrics = {
         totalRevenuePaid,
         storeRevenue: Number(summary.store_revenue || 0),
         registrationRevenue: Number(summary.registration_revenue || 0),
@@ -125,11 +142,25 @@ function AdminDashboardContent() {
         pendingWithdrawalsCount: withdrawals.length,
         pendingWithdrawalsAmount,
         pendingAwardsCount: awards.length,
-      });
+      };
+      const nextDaily = Array.isArray(reportRes?.daily_series) ? reportRes.daily_series : [];
+      const nextTop = Array.isArray(reportRes?.top_products) ? reportRes.top_products : [];
+      const nextRecent = orders.slice(0, 6);
 
-      setDailySeries(Array.isArray(reportRes?.daily_series) ? reportRes.daily_series : []);
-      setTopProducts(Array.isArray(reportRes?.top_products) ? reportRes.top_products : []);
-      setRecentOrders(orders.slice(0, 6));
+      setMetrics(nextMetrics);
+      setDailySeries(nextDaily);
+      setTopProducts(nextTop);
+      setRecentOrders(nextRecent);
+
+      if (adminToken) {
+        cachedAdminDashboard = {
+          token: adminToken,
+          metrics: nextMetrics,
+          recentOrders: nextRecent,
+          dailySeries: nextDaily,
+          topProducts: nextTop,
+        };
+      }
     } finally {
       setLoading(false);
     }
@@ -195,7 +226,7 @@ function AdminDashboardContent() {
             </Link>
             <button
               type="button"
-              onClick={loadDashboard}
+              onClick={() => loadDashboard(false)}
               disabled={loading}
               className="organo-btn-outline px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
             >

@@ -20,14 +20,16 @@ import { useAffiliateAuth } from '@/react-app/hooks/useAuth';
 import {
   type OrganoParticipantDashboard,
   fetchParticipantDashboard,
+  getCachedParticipantDashboard,
 } from '@/react-app/lib/organoOffice';
 import { formatBRL } from '@/react-app/lib/organoCatalog';
 
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAffiliateAuth();
-  const [data, setData] = useState<OrganoParticipantDashboard | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cachedDash = getCachedParticipantDashboard();
+  const [data, setData] = useState<OrganoParticipantDashboard | null>(cachedDash);
+  const [loading, setLoading] = useState(!cachedDash);
 
   useEffect(() => {
     if (authLoading) return;
@@ -37,7 +39,9 @@ export default function Dashboard() {
     }
     fetchParticipantDashboard()
       .then(setData)
-      .catch((err) => toast.error(err?.message || 'Erro ao carregar dados do escritório.'))
+      .catch((err) => {
+        if (!cachedDash) toast.error(err?.message || 'Erro ao carregar dados do escritório.');
+      })
       .finally(() => setLoading(false));
   }, [user, authLoading, navigate]);
 
