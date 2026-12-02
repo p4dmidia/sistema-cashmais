@@ -20,6 +20,7 @@ import {
   getDiscountPercentage,
 } from '@/react-app/lib/organoCatalog';
 import { addToOrganoCart } from '@/react-app/lib/organoCart';
+import { calculateOrganoShipping, STORE_PICKUP_OPTION } from '@/react-app/lib/organoShipping';
 
 interface ShippingOption {
   name: string;
@@ -89,22 +90,45 @@ export default function ProductDetail() {
     }
     setCepLoading(true);
     try {
-      const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
-      const data = await res.json();
-      if (data.erro) {
-        toast.error('CEP não encontrado.');
-        setCepLocation(null);
-        setShippingOptions([]);
-        return;
-      }
-      setCepLocation(`${data.localidade} - ${data.uf}`);
-      const isSoutheast = ['SP', 'RJ', 'MG', 'ES'].includes(data.uf);
-      setShippingOptions([
-        { name: 'Correios PAC', price: isSoutheast ? 18.9 : 26.9, days: isSoutheast ? '4 a 7 dias úteis' : '6 a 11 dias úteis' },
-        { name: 'Correios SEDEX', price: isSoutheast ? 29.9 : 44.9, days: isSoutheast ? '1 a 3 dias úteis' : '2 a 5 dias úteis' },
+      const [viaCepRes, meRes] = await Promise.all([
+        fetch(`https://viacep.com.br/ws/${digits}/json/`)
+          .then((r) => r.json())
+          .catch(() => ({ erro: true })),
+        calculateOrganoShipping(digits, [
+          {
+            id: product?.id || 'prod',
+            weight_grams: product?.weight_grams || 500,
+            width_cm: product?.width_cm || 12,
+            height_cm: product?.height_cm || 18,
+            length_cm: product?.length_cm || 16,
+            quantity,
+            price: product ? (isAffiliate ? product.member_price : product.retail_price) : 59,
+          },
+        ]),
       ]);
-    } catch {
-      toast.error('Não foi possível consultar o CEP no momento.');
+
+      if (!viaCepRes.erro && viaCepRes.localidade) {
+        setCepLocation(`${viaCepRes.localidade} - ${viaCepRes.uf}`);
+      } else {
+        setCepLocation(`CEP ${digits.slice(0, 5)}-${digits.slice(5)}`);
+      }
+
+      const opts: ShippingOption[] = [
+        ...meRes.options.map((o) => ({
+          name: o.name,
+          price: o.price,
+          days: o.delivery_label,
+        })),
+        {
+          name: STORE_PICKUP_OPTION.name,
+          price: 0,
+          days: STORE_PICKUP_OPTION.delivery_label,
+        },
+      ];
+      setShippingOptions(opts);
+    } catch (err: any) {
+      toast.error(err?.message || 'Não foi possível calcular o frete no momento.');
+      setShippingOptions([]);
     } finally {
       setCepLoading(false);
     }

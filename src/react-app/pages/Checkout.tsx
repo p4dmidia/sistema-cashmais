@@ -18,6 +18,11 @@ import {
   createOrganoOrder,
 } from '@/react-app/lib/organoCart';
 import { formatBRL } from '@/react-app/lib/organoCatalog';
+import {
+  type OrganoShippingOption,
+  STORE_PICKUP_OPTION,
+  calculateOrganoShipping,
+} from '@/react-app/lib/organoShipping';
 
 export default function Checkout() {
   const navigate = useNavigate();
@@ -43,8 +48,11 @@ export default function Checkout() {
   const [stateUf, setStateUf] = useState('');
   const [loadingCep, setLoadingCep] = useState(false);
 
-  // Frete & Pagamento
-  const [shippingMethod, setShippingMethod] = useState<'PAC' | 'SEDEX' | 'RETIRADA'>('PAC');
+  // Frete (Melhor Envio + Retirada) & Pagamento
+  const [deliveryMode, setDeliveryMode] = useState<'delivery' | 'pickup'>('delivery');
+  const [shippingOptions, setShippingOptions] = useState<OrganoShippingOption[]>([]);
+  const [selectedShipping, setSelectedShipping] = useState<OrganoShippingOption | null>(null);
+  const [loadingShipping, setLoadingShipping] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'pix' | 'credit_card'>('pix');
 
   // Pedido criado
@@ -84,33 +92,56 @@ export default function Checkout() {
     const digits = cep.replace(/\D/g, '');
     if (digits.length !== 8) return;
     setLoadingCep(true);
+    setLoadingShipping(true);
     try {
-      const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
-      const data = await res.json();
-      if (!data.erro) {
-        setStreet(data.logradouro || '');
-        setNeighborhood(data.bairro || '');
-        setCity(data.localidade || '');
-        setStateUf(data.uf || '');
+      const [viaCepData, meRes] = await Promise.all([
+        fetch(`https://viacep.com.br/ws/${digits}/json/`)
+          .then((r) => r.json())
+          .catch(() => ({ erro: true })),
+        calculateOrganoShipping(
+          digits,
+          (cart?.items || []).map((i) => ({
+            id: i.product_id,
+            quantity: i.quantity,
+            price: i.unit_price,
+            weight_grams: 500,
+            width_cm: 12,
+            height_cm: 18,
+            length_cm: 16,
+          }))
+        ).catch((err) => {
+          toast.error(err?.message || 'Erro ao calcular frete.');
+          return { provider: 'error', options: [] as OrganoShippingOption[] };
+        }),
+      ]);
+
+      if (!viaCepData.erro) {
+        setStreet(viaCepData.logradouro || '');
+        setNeighborhood(viaCepData.bairro || '');
+        setCity(viaCepData.localidade || '');
+        setStateUf(viaCepData.uf || '');
       }
-    } catch {
-      // ignora erro de rede do ViaCEP
+
+      setShippingOptions(meRes.options);
+      if (meRes.options.length > 0) {
+        setSelectedShipping(meRes.options[0]);
+      } else {
+        setSelectedShipping(null);
+      }
     } finally {
       setLoadingCep(false);
+      setLoadingShipping(false);
     }
   };
 
-  const isSoutheast = ['SP', 'RJ', 'MG', 'ES'].includes(stateUf.toUpperCase());
-  const shippingCost =
-    shippingMethod === 'RETIRADA'
-      ? 0
-      : shippingMethod === 'SEDEX'
-        ? isSoutheast
-          ? 29.9
-          : 44.9
-        : isSoutheast
-          ? 18.9
-          : 26.9;
+  const activeShippingOption =
+    deliveryMode === 'pickup' ? STORE_PICKUP_OPTION : selectedShipping;
+  const shippingMethod = activeShippingOption
+    ? activeShippingOption.id === 'RETIRADA'
+      ? 'RETIRADA'
+      : activeShippingOption.name
+    : 'RETIRADA';
+  const shippingCost = activeShippingOption ? activeShippingOption.price : 0;
 
   const totalAmount = (cart?.subtotal || 0) + shippingCost;
 
@@ -120,9 +151,15 @@ export default function Checkout() {
       toast.error('Preencha nome e e-mail.');
       return;
     }
-    if (shippingMethod !== 'RETIRADA' && (!cep.trim() || !street.trim() || !number.trim() || !city.trim())) {
-      toast.error('Preencha o endereço completo de entrega.');
-      return;
+    if (deliveryMode === 'delivery') {
+      if (!cep.trim() || !street.trim() || !number.trim() || !city.trim()) {
+        toast.error('Preencha o endereço completo de entrega.');
+        return;
+      }
+      if (!selectedShipping) {
+        toast.error('Informe seu CEP e selecione uma opção de frete (ou escolha Retirar na Loja).');
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -346,78 +383,91 @@ export default function Checkout() {
               </div>
             </div>
 
-            {/* 2. Endereço de Entrega */}
+            {/* 2. Endereço de Entrega & Frete Melhor Envio */}
             <div className="border border-[#E5E5E5] p-6 space-y-4">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-[#1A1A1A] flex items-center gap-2">
                 <Truck className="w-4 h-4 text-[#1F361D]" />
-                <span>2. Entrega e Endereço</span>
+                <span>2. Entrega e Frete (Melhor Envio)</span>
               </h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                {(
-                  [
-                    { id: 'PAC', label: 'Correios PAC', price: isSoutheast ? 18.9 : 26.9, sub: '4 a 11 dias úteis' },
-                    { id: 'SEDEX', label: 'Correios SEDEX', price: isSoutheast ? 29.9 : 44.9, sub: '1 a 5 dias úteis' },
-                    { id: 'RETIRADA', label: 'Retirar na Unidade', price: 0, sub: 'Grátis' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setShippingMethod(opt.id)}
-                    className={`p-3 border text-left transition-colors ${
-                      shippingMethod === opt.id
-                        ? 'border-[#1F361D] bg-[#FAF9F6]'
-                        : 'border-[#E5E5E5] hover:border-[#999999]'
-                    }`}
-                  >
-                    <p className="font-semibold text-[#1A1A1A]">{opt.label}</p>
-                    <p className="text-[#767676] text-[11px]">{opt.sub}</p>
-                    <p className="font-semibold text-[#1F361D] mt-1">
-                      {opt.price === 0 ? 'Grátis' : formatBRL(opt.price)}
-                    </p>
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setDeliveryMode('delivery')}
+                  className={`p-3.5 border text-left transition-colors ${
+                    deliveryMode === 'delivery'
+                      ? 'border-[#1F361D] bg-[#FAF9F6]'
+                      : 'border-[#E5E5E5] hover:border-[#999999]'
+                  }`}
+                >
+                  <p className="font-semibold text-[#1A1A1A]">Receber no meu endereço</p>
+                  <p className="text-[#767676] text-[11px]">Cálculo real via Melhor Envio pelo CEP</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeliveryMode('pickup')}
+                  className={`p-3.5 border text-left transition-colors ${
+                    deliveryMode === 'pickup'
+                      ? 'border-[#1F361D] bg-[#FAF9F6]'
+                      : 'border-[#E5E5E5] hover:border-[#999999]'
+                  }`}
+                >
+                  <p className="font-semibold text-[#1A1A1A]">{STORE_PICKUP_OPTION.name}</p>
+                  <p className="text-[#1F361D] font-semibold text-[11px]">
+                    {STORE_PICKUP_OPTION.delivery_label}
+                  </p>
+                </button>
               </div>
 
-              {shippingMethod !== 'RETIRADA' && (
-                <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 pt-2">
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium mb-1">
-                      CEP * {loadingCep && <span className="text-[#6F8241]">(buscando...)</span>}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={cep}
-                      onChange={(e) => setCep(e.target.value)}
-                      onBlur={handleCepBlur}
-                      placeholder="00000-000"
-                      maxLength={9}
-                      className="organo-input"
-                    />
-                  </div>
-                  <div className="sm:col-span-4">
-                    <label className="block text-xs font-medium mb-1">Rua / Avenida *</label>
-                    <input
-                      type="text"
-                      required
-                      value={street}
-                      onChange={(e) => setStreet(e.target.value)}
-                      className="organo-input"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium mb-1">Número *</label>
-                    <input
-                      type="text"
-                      required
-                      value={number}
-                      onChange={(e) => setNumber(e.target.value)}
-                      className="organo-input"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
+              {deliveryMode === 'delivery' && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 pt-2">
+                    <div className="sm:col-span-3">
+                      <label className="block text-xs font-medium mb-1">
+                        CEP * {(loadingCep || loadingShipping) && <span className="text-[#6F8241]">(calculando...)</span>}
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          required
+                          value={cep}
+                          onChange={(e) => setCep(e.target.value)}
+                          onBlur={handleCepBlur}
+                          placeholder="00000-000"
+                          maxLength={9}
+                          className="organo-input flex-1"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleCepBlur}
+                          disabled={loadingShipping}
+                          className="organo-btn-outline px-3 text-[11px] uppercase tracking-wider shrink-0"
+                        >
+                          Calcular
+                        </button>
+                      </div>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-xs font-medium mb-1">Rua / Avenida *</label>
+                      <input
+                        type="text"
+                        required
+                        value={street}
+                        onChange={(e) => setStreet(e.target.value)}
+                        className="organo-input"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium mb-1">Número *</label>
+                      <input
+                        type="text"
+                        required
+                        value={number}
+                        onChange={(e) => setNumber(e.target.value)}
+                        className="organo-input"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
                     <label className="block text-xs font-medium mb-1">Complemento</label>
                     <input
                       type="text"
@@ -446,19 +496,50 @@ export default function Checkout() {
                       className="organo-input"
                     />
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium mb-1">UF *</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={2}
-                      value={stateUf}
-                      onChange={(e) => setStateUf(e.target.value.toUpperCase())}
-                      placeholder="SP"
-                      className="organo-input uppercase"
-                    />
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium mb-1">UF *</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={2}
+                        value={stateUf}
+                        onChange={(e) => setStateUf(e.target.value.toUpperCase())}
+                        placeholder="SP"
+                        className="organo-input uppercase"
+                      />
+                    </div>
                   </div>
-                </div>
+
+                  {shippingOptions.length > 0 && (
+                    <div className="space-y-2 pt-3 border-t border-[#F0F0F0]">
+                      <p className="text-xs font-semibold text-[#1A1A1A]">
+                        Escolha a transportadora (Melhor Envio):
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        {shippingOptions.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setSelectedShipping(opt)}
+                            className={`p-3 border text-left flex items-center justify-between gap-3 transition-colors ${
+                              selectedShipping?.id === opt.id
+                                ? 'border-[#1F361D] bg-[#FAF9F6]'
+                                : 'border-[#E5E5E5] hover:border-[#999999]'
+                            }`}
+                          >
+                            <div>
+                              <p className="font-semibold text-[#1A1A1A]">{opt.name}</p>
+                              <p className="text-[11px] text-[#767676]">{opt.delivery_label}</p>
+                            </div>
+                            <span className="font-semibold text-[#1F361D] shrink-0">
+                              {formatBRL(opt.price)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 

@@ -16,6 +16,11 @@ import {
 } from 'lucide-react';
 import StoreLayout from '@/react-app/components/StoreLayout';
 import OrganoPixPaymentBox, { type OrganoPixData } from '@/react-app/components/OrganoPixPaymentBox';
+import {
+  type OrganoShippingOption,
+  STORE_PICKUP_OPTION,
+  calculateOrganoShipping,
+} from '@/react-app/lib/organoShipping';
 import { supabase } from '@/react-app/lib/supabase';
 import {
   fetchOrganoMlmConfig,
@@ -82,7 +87,11 @@ export default function Register() {
   // Produtos selecionados (array de product IDs; permite repetir ou combinar até atingir registration_products_count)
   const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
 
-  // Endereço
+  // Endereço & Frete (Melhor Envio ou Retirada na Loja)
+  const [deliveryMode, setDeliveryMode] = useState<'delivery' | 'pickup'>('delivery');
+  const [shippingOptions, setShippingOptions] = useState<OrganoShippingOption[]>([]);
+  const [selectedShipping, setSelectedShipping] = useState<OrganoShippingOption | null>(null);
+  const [loadingShipping, setLoadingShipping] = useState(false);
   const [cep, setCep] = useState('');
   const [street, setStreet] = useState('');
   const [number, setNumber] = useState('');
@@ -165,17 +174,58 @@ export default function Register() {
   const handleCepBlur = async () => {
     const digits = cep.replace(/\D/g, '');
     if (digits.length !== 8) return;
+    setLoadingShipping(true);
     try {
-      const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
-      const data = await res.json();
-      if (!data.erro) {
-        setStreet(data.logradouro || '');
-        setNeighborhood(data.bairro || '');
-        setCity(data.localidade || '');
-        setStateUf(data.uf || '');
+      const selectedProds = selectedProductIds
+        .map((pid) => kitProducts.find((p) => p.id === pid))
+        .filter((p): p is OrganoProduct => Boolean(p));
+
+      const shippingItems =
+        selectedProds.length > 0
+          ? selectedProds.map((p) => ({
+              id: p.id,
+              weight_grams: p.weight_grams || 500,
+              width_cm: p.width_cm || 12,
+              height_cm: p.height_cm || 18,
+              length_cm: p.length_cm || 16,
+              quantity: 1,
+              price: p.member_price || 65,
+            }))
+          : [{ id: 'kit-organo', weight_grams: 1000, width_cm: 16, height_cm: 20, length_cm: 20, quantity: 1, price: settings.registration_fee }];
+
+      const [viaCepData, meRes] = await Promise.all([
+        fetch(`https://viacep.com.br/ws/${digits}/json/`)
+          .then((r) => r.json())
+          .catch(() => ({ erro: true })),
+        calculateOrganoShipping(digits, shippingItems).catch((err) => {
+          toast.error(err?.message || 'Não foi possível calcular o frete para este CEP.');
+          return { provider: 'error', options: [] as OrganoShippingOption[] };
+        }),
+      ]);
+
+      if (!viaCepData.erro) {
+        setStreet(viaCepData.logradouro || '');
+        setNeighborhood(viaCepData.bairro || '');
+        setCity(viaCepData.localidade || '');
+        setStateUf(viaCepData.uf || '');
       }
-    } catch {}
+
+      setShippingOptions(meRes.options);
+      if (meRes.options.length > 0) {
+        setSelectedShipping(meRes.options[0]);
+      } else {
+        setSelectedShipping(null);
+      }
+    } finally {
+      setLoadingShipping(false);
+    }
   };
+
+  const activeShipping = deliveryMode === 'pickup' ? STORE_PICKUP_OPTION : selectedShipping;
+  const registrationShippingCost = activeShipping ? activeShipping.price : 0;
+  const registrationTotalWithShipping = Number(
+    (settings.registration_fee + registrationShippingCost).toFixed(2)
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -188,8 +238,13 @@ export default function Register() {
     if (requiredProducts > 0 && selectedProductIds.length !== requiredProducts) {
       return toast.error(`Escolha exatamente ${requiredProducts} produto(s) do kit de cadastro.`);
     }
-    if (!cep.trim() || !street.trim() || !number.trim() || !city.trim()) {
-      return toast.error('Preencha seu endereço de entrega para envio dos produtos do kit.');
+    if (deliveryMode === 'delivery') {
+      if (!cep.trim() || !street.trim() || !number.trim() || !city.trim()) {
+        return toast.error('Preencha seu endereço de entrega para envio dos produtos do kit.');
+      }
+      if (!selectedShipping) {
+        return toast.error('Informe seu CEP e selecione uma opção de frete (ou escolha Retirar na Loja).');
+      }
     }
     if (!acceptTerms) return toast.error('Aceite os termos de uso e privacidade.');
 
@@ -207,16 +262,22 @@ export default function Register() {
         p_password_hash: passwordHash,
         p_referral_code: referralCode.trim().toUpperCase() || null,
         p_selected_product_ids: selectedProductIds,
-        p_shipping_address: {
-          cep: cep.trim(),
-          street: street.trim(),
-          number: number.trim(),
-          complement: complement.trim(),
-          neighborhood: neighborhood.trim(),
-          city: city.trim(),
-          state: stateUf.trim().toUpperCase(),
-        },
+        p_shipping_address:
+          deliveryMode === 'pickup'
+            ? { mode: 'RETIRADA', city: 'Santa Rosa', state: 'RS' }
+            : {
+                cep: cep.trim(),
+                street: street.trim(),
+                number: number.trim(),
+                complement: complement.trim(),
+                neighborhood: neighborhood.trim(),
+                city: city.trim(),
+                state: stateUf.trim().toUpperCase(),
+              },
         p_payment_method: paymentMethod,
+        p_shipping_method:
+          deliveryMode === 'pickup' ? 'RETIRADA' : activeShipping?.name || 'Melhor Envio',
+        p_shipping_cost: registrationShippingCost,
       });
 
       if (error) throw new Error(error.message);
@@ -577,87 +638,165 @@ export default function Register() {
               </div>
             )}
 
-            {/* PASSO 3: ENDEREÇO & PAGAMENTO */}
+            {/* PASSO 3: ENTREGA DO KIT (MELHOR ENVIO OU RETIRADA) & PAGAMENTO */}
             <div className="border border-[#E5E5E5] bg-white p-6 space-y-5">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-[#1A1A1A]">
-                3. Endereço para Entrega do Kit e Pagamento
+                3. Entrega do Kit e Pagamento
               </h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-6 gap-4">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium mb-1">CEP *</label>
-                  <input
-                    type="text"
-                    required
-                    value={cep}
-                    onChange={(e) => setCep(e.target.value)}
-                    onBlur={handleCepBlur}
-                    placeholder="00000-000"
-                    maxLength={9}
-                    className="organo-input"
-                  />
-                </div>
-                <div className="sm:col-span-4">
-                  <label className="block text-xs font-medium mb-1">Rua / Avenida *</label>
-                  <input
-                    type="text"
-                    required
-                    value={street}
-                    onChange={(e) => setStreet(e.target.value)}
-                    className="organo-input"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium mb-1">Número *</label>
-                  <input
-                    type="text"
-                    required
-                    value={number}
-                    onChange={(e) => setNumber(e.target.value)}
-                    className="organo-input"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium mb-1">Complemento</label>
-                  <input
-                    type="text"
-                    value={complement}
-                    onChange={(e) => setComplement(e.target.value)}
-                    className="organo-input"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium mb-1">Bairro *</label>
-                  <input
-                    type="text"
-                    required
-                    value={neighborhood}
-                    onChange={(e) => setNeighborhood(e.target.value)}
-                    className="organo-input"
-                  />
-                </div>
-                <div className="sm:col-span-4">
-                  <label className="block text-xs font-medium mb-1">Cidade *</label>
-                  <input
-                    type="text"
-                    required
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="organo-input"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium mb-1">UF *</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={2}
-                    value={stateUf}
-                    onChange={(e) => setStateUf(e.target.value.toUpperCase())}
-                    className="organo-input uppercase"
-                  />
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setDeliveryMode('delivery')}
+                  className={`p-3.5 border text-left transition-colors ${
+                    deliveryMode === 'delivery'
+                      ? 'border-[#1F361D] bg-[#FAF9F6]'
+                      : 'border-[#E5E5E5] hover:border-[#999999]'
+                  }`}
+                >
+                  <p className="font-semibold text-[#1A1A1A]">Receber no meu endereço</p>
+                  <p className="text-[11px] text-[#767676]">
+                    Frete calculado via Melhor Envio (pago à parte)
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeliveryMode('pickup')}
+                  className={`p-3.5 border text-left transition-colors ${
+                    deliveryMode === 'pickup'
+                      ? 'border-[#1F361D] bg-[#FAF9F6]'
+                      : 'border-[#E5E5E5] hover:border-[#999999]'
+                  }`}
+                >
+                  <p className="font-semibold text-[#1A1A1A]">{STORE_PICKUP_OPTION.name}</p>
+                  <p className="text-[11px] font-semibold text-[#1F361D]">
+                    {STORE_PICKUP_OPTION.delivery_label}
+                  </p>
+                </button>
               </div>
+
+              {deliveryMode === 'delivery' && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-6 gap-4">
+                    <div className="sm:col-span-3">
+                      <label className="block text-xs font-medium mb-1">
+                        CEP * {loadingShipping && <span className="text-[#6F8241]">(calculando frete...)</span>}
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          required
+                          value={cep}
+                          onChange={(e) => setCep(e.target.value)}
+                          onBlur={handleCepBlur}
+                          placeholder="00000-000"
+                          maxLength={9}
+                          className="organo-input flex-1"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleCepBlur}
+                          disabled={loadingShipping}
+                          className="organo-btn-outline px-3 text-[11px] uppercase tracking-wider shrink-0"
+                        >
+                          Calcular
+                        </button>
+                      </div>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-xs font-medium mb-1">Rua / Avenida *</label>
+                      <input
+                        type="text"
+                        required
+                        value={street}
+                        onChange={(e) => setStreet(e.target.value)}
+                        className="organo-input"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium mb-1">Número *</label>
+                      <input
+                        type="text"
+                        required
+                        value={number}
+                        onChange={(e) => setNumber(e.target.value)}
+                        className="organo-input"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium mb-1">Complemento</label>
+                      <input
+                        type="text"
+                        value={complement}
+                        onChange={(e) => setComplement(e.target.value)}
+                        className="organo-input"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium mb-1">Bairro *</label>
+                      <input
+                        type="text"
+                        required
+                        value={neighborhood}
+                        onChange={(e) => setNeighborhood(e.target.value)}
+                        className="organo-input"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <label className="block text-xs font-medium mb-1">Cidade *</label>
+                      <input
+                        type="text"
+                        required
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        className="organo-input"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium mb-1">UF *</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={2}
+                        value={stateUf}
+                        onChange={(e) => setStateUf(e.target.value.toUpperCase())}
+                        className="organo-input uppercase"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Opções de Frete Melhor Envio */}
+                  {shippingOptions.length > 0 && (
+                    <div className="space-y-2 pt-2">
+                      <p className="text-xs font-semibold text-[#1A1A1A]">
+                        Escolha a transportadora (Melhor Envio):
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        {shippingOptions.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setSelectedShipping(opt)}
+                            className={`p-3 border text-left flex items-center justify-between gap-3 transition-colors ${
+                              selectedShipping?.id === opt.id
+                                ? 'border-[#1F361D] bg-[#FAF9F6]'
+                                : 'border-[#E5E5E5] hover:border-[#999999]'
+                            }`}
+                          >
+                            <div>
+                              <p className="font-semibold text-[#1A1A1A]">{opt.name}</p>
+                              <p className="text-[11px] text-[#767676]">{opt.delivery_label}</p>
+                            </div>
+                            <span className="font-semibold text-[#1F361D] shrink-0">
+                              {formatBRL(opt.price)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2">
                 <button
@@ -709,18 +848,26 @@ export default function Register() {
               </label>
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-[#EFEFEF]">
-                <div>
-                  <p className="text-xs text-[#767676]">Total da adesão ({requiredProducts} produtos inclusos)</p>
+                <div className="space-y-0.5">
+                  <p className="text-xs text-[#767676]">
+                    Adesão ({requiredProducts} produtos): <strong>{formatBRL(settings.registration_fee)}</strong> •{' '}
+                    Frete ({activeShipping ? activeShipping.name : 'a calcular'}):{' '}
+                    <strong className="text-[#1F361D]">
+                      {registrationShippingCost === 0 ? 'Grátis' : formatBRL(registrationShippingCost)}
+                    </strong>
+                  </p>
                   <p className="text-2xl font-semibold text-[#1A1A1A]">
-                    {formatBRL(settings.registration_fee)}
+                    Total: {formatBRL(registrationTotalWithShipping)}
                   </p>
                 </div>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="h-12 px-8 organo-btn-primary text-xs uppercase tracking-wider"
+                  className="h-12 px-8 organo-btn-primary text-xs uppercase tracking-wider shrink-0"
                 >
-                  {submitting ? 'Processando cadastro...' : `Finalizar Cadastro (${formatBRL(settings.registration_fee)})`}
+                  {submitting
+                    ? 'Processando cadastro...'
+                    : `Finalizar Cadastro (${formatBRL(registrationTotalWithShipping)})`}
                 </button>
               </div>
             </div>

@@ -3,7 +3,11 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from 'vite-plugin-pwa';
 
-function organoMercadoPagoDevPlugin(mpAccessToken: string): Plugin {
+function organoMercadoPagoDevPlugin(
+  mpAccessToken: string,
+  melhorEnvioToken: string,
+  melhorEnvioOriginCep: string
+): Plugin {
   return {
     name: 'organo-mercadopago-dev',
     configureServer(server) {
@@ -238,6 +242,90 @@ function organoMercadoPagoDevPlugin(mpAccessToken: string): Plugin {
           res.end(JSON.stringify({ ok: false, error: String(err) }));
         }
       });
+
+      server.middlewares.use('/api/organo/shipping', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.end(JSON.stringify({ error: 'Method not allowed' }));
+          return;
+        }
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) chunks.push(Buffer.from(chunk));
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          const cleanTo = String(body.to_cep || '').replace(/\D/g, '');
+          if (cleanTo.length !== 8) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: 'Informe um CEP válido com 8 dígitos.' }));
+            return;
+          }
+          const originCep = String(melhorEnvioOriginCep || '98787328').replace(/\D/g, '');
+          const items = Array.isArray(body.items) && body.items.length > 0 ? body.items : [{}];
+          const products = items.map((item: any, idx: number) => ({
+            id: String(item.id || `item-${idx + 1}`),
+            width: Math.max(11, Math.round(Number(item.width_cm || 12))),
+            height: Math.max(2, Math.round(Number(item.height_cm || 18))),
+            length: Math.max(16, Math.round(Number(item.length_cm || 16))),
+            weight: Number(Math.max(0.1, Number(item.weight_grams || 500) / 1000).toFixed(3)),
+            insurance_value: Math.max(1, Number(Number(item.price || 59).toFixed(2))),
+            quantity: Math.max(1, Number(item.quantity || 1)),
+          }));
+
+          const meRes = await fetch('https://melhorenvio.com.br/api/v2/me/shipment/calculate', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${melhorEnvioToken}`,
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              'User-Agent': 'OrganoConecta (weider.p4d1@gmail.com)',
+            },
+            body: JSON.stringify({
+              from: { postal_code: originCep },
+              to: { postal_code: cleanTo },
+              products,
+              options: { receipt: false, own_hand: false },
+            }),
+          });
+          const raw = await meRes.json().catch(() => []);
+          if (!meRes.ok || !Array.isArray(raw)) {
+            res.statusCode = 502;
+            res.end(JSON.stringify({ error: 'Erro ao calcular frete no Melhor Envio', details: raw }));
+            return;
+          }
+          const validOptions = raw
+            .filter((opt: any) => !opt.error && (opt.custom_price || opt.price))
+            .map((opt: any) => {
+              const price = Number(opt.custom_price || opt.price || 0);
+              const days = Number(opt.custom_delivery_time || opt.delivery_time || 0);
+              const companyName = opt.company?.name || '';
+              const serviceName = opt.name || 'Envio';
+              const fullName =
+                companyName && !serviceName.toLowerCase().includes(companyName.toLowerCase())
+                  ? `${companyName} ${serviceName}`
+                  : serviceName;
+              return {
+                id: String(opt.id),
+                name: fullName,
+                company: companyName,
+                company_picture: opt.company?.picture || null,
+                price: Number(price.toFixed(2)),
+                delivery_time: days,
+                delivery_label:
+                  days > 0 ? `${days} ${days === 1 ? 'dia útil' : 'dias úteis'}` : 'Prazo sob consulta',
+              };
+            })
+            .filter((opt: any) => opt.price > 0)
+            .sort((a: any, b: any) => a.price - b.price)
+            .slice(0, 6);
+
+          res.statusCode = 200;
+          res.end(JSON.stringify({ provider: 'melhorenvio', origin_cep: originCep, to_cep: cleanTo, options: validOptions }));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: String(err) }));
+        }
+      });
     },
   };
 }
@@ -247,11 +335,13 @@ export default defineConfig(({ mode }) => {
   const supabaseUrl = env.VITE_SUPABASE_URL || "https://jxupizzwrnivhnaexrmb.supabase.co";
   const anonKey = env.VITE_SUPABASE_ANON_KEY || "";
   const mpToken = env.MERCADOPAGO_ACCESS_TOKEN || "";
+  const meToken = env.MELHOR_ENVIO_TOKEN || "";
+  const meOriginCep = env.MELHOR_ENVIO_ORIGIN_CEP || "98787328";
 
   return {
     plugins: [
       react(),
-      organoMercadoPagoDevPlugin(mpToken),
+      organoMercadoPagoDevPlugin(mpToken, meToken, meOriginCep),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'maskable-icon.png', 'og-organo.png'],
