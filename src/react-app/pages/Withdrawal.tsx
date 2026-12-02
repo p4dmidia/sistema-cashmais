@@ -100,6 +100,11 @@ export default function Withdrawal() {
       ? dash.wallet.referral_available
       : dash.wallet.monthly_available;
 
+  const todayDay = new Date().getDate();
+  const startDay = dash.rules.monthly_withdrawal_day_start;
+  const endDay = dash.rules.monthly_withdrawal_day_end;
+  const isWithinWithdrawalWindow = todayDay >= startDay && todayDay <= endDay;
+
   return (
     <Layout>
       <div className="max-w-4xl mx-auto space-y-6">
@@ -109,9 +114,26 @@ export default function Withdrawal() {
           </p>
           <h1 className="text-2xl font-medium text-[#1A1A1A] mt-1">Solicitar Saque via PIX</h1>
           <p className="text-xs text-[#767676] mt-1">
-            Você pode solicitar o saque a qualquer momento utilizando seu saldo disponível. Os pagamentos via PIX são realizados entre os dias {dash.rules.monthly_withdrawal_day_start} e {dash.rules.monthly_withdrawal_day_end} de cada mês.
+            As solicitações e pagamentos de saque via PIX ficam disponíveis entre os dias{' '}
+            <strong className="text-[#1A1A1A]">{startDay}</strong> e{' '}
+            <strong className="text-[#1A1A1A]">{endDay}</strong> de cada mês.
           </p>
         </div>
+
+        {!isWithinWithdrawalWindow && (
+          <div className="p-4 bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3 text-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">
+                Solicitação de saque fechada no momento (hoje é dia {todayDay})
+              </p>
+              <p className="text-amber-800 mt-0.5">
+                O botão para solicitar saque é liberado automaticamente entre os dias{' '}
+                <strong>{startDay}</strong> e <strong>{endDay}</strong> de cada mês. Seu saldo disponível continua garantido na carteira.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Saldos separados */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -217,10 +239,14 @@ export default function Withdrawal() {
 
           <button
             type="submit"
-            disabled={submitting || selectedBalance <= 0}
-            className="organo-btn-primary px-8 py-3 text-xs uppercase tracking-wider"
+            disabled={submitting || selectedBalance <= 0 || !isWithinWithdrawalWindow}
+            className="organo-btn-primary px-8 py-3 text-xs uppercase tracking-wider disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {submitting ? 'Enviando solicitação...' : 'Solicitar Saque'}
+            {!isWithinWithdrawalWindow
+              ? `Saque disponível entre os dias ${startDay} e ${endDay}`
+              : submitting
+                ? 'Enviando solicitação...'
+                : 'Solicitar Saque'}
           </button>
         </form>
 

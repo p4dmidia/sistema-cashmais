@@ -79,6 +79,12 @@ export default function Dashboard() {
     ? Math.min(100, Math.round((points.total_accumulated / Math.max(1, nextRank.min_points)) * 100))
     : 100;
 
+  const todayDay = new Date().getDate();
+  const wdStart = data.rules.monthly_withdrawal_day_start;
+  const wdEnd = data.rules.monthly_withdrawal_day_end;
+  const showWithdrawalReminder =
+    todayDay >= wdStart && todayDay <= wdEnd && wallet.total_available > 0;
+
   return (
     <Layout>
       <div className="space-y-6">
@@ -132,6 +138,38 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+
+        {/* LEMBRETE DE SAQUE DISPONÍVEL (Entre os dias 5 e 10 enquanto houver saldo a sacar) */}
+        {showWithdrawalReminder && (
+          <div className="bg-[#1F361D]/5 border border-[#1F361D]/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#1F361D] text-white flex items-center justify-center shrink-0">
+                <Wallet className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-[#6F8241] font-semibold">
+                  Período de Saque Aberto (Dias {wdStart} a {wdEnd})
+                </p>
+                <p className="text-sm font-semibold text-[#1A1A1A]">
+                  Você tem{' '}
+                  <span className="text-[#1F361D]">{formatBRL(wallet.total_available)}</span>{' '}
+                  disponível em comissões para saque até o dia {wdEnd}!
+                </p>
+                <p className="text-xs text-[#555555]">
+                  Aproveite a janela aberta deste mês para solicitar sua transferência via PIX.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to="/saque"
+              className="organo-btn-forest px-5 py-2.5 text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <span>Solicitar Saque</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        )}
 
         {/* CARTEIRA SEPARADA (EXATAMENTE COMO NA ESPECIFICAÇÃO) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
