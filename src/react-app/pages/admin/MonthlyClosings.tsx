@@ -172,6 +172,18 @@ function MonthlyClosingsContent() {
           </div>
         </div>
 
+        {/* Selo de Automação Ativa no Banco de Dados (pg_cron) */}
+        <div className="bg-[#1F361D]/5 border border-[#1F361D]/25 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#1F361D]">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              <strong>Automação ativa no banco de dados:</strong> fechamento mensal automático todo{' '}
+              <strong>dia 01 (00:05)</strong> e liberação automática dos saldos todo{' '}
+              <strong>dia 05 (00:10)</strong>. Os botões abaixo permanecem disponíveis para conferência ou execução manual.
+            </span>
+          </div>
+        </div>
+
         {loading || !preview ? (
           <div className="bg-white border border-[#E5E5E5] p-16 flex justify-center">
             <div className="w-7 h-7 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
