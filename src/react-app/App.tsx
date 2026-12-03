@@ -42,6 +42,7 @@ const AffiliatesManagement = lazy(() => import('@/react-app/pages/admin/Affiliat
 const SystemSettings = lazy(() => import('@/react-app/pages/admin/SystemSettings'));
 const Reports = lazy(() => import('@/react-app/pages/admin/Reports'));
 const TutorialsManagement = lazy(() => import('@/react-app/pages/admin/TutorialsManagement'));
+const AdminUsersManagement = lazy(() => import('@/react-app/pages/admin/AdminUsersManagement'));
 
 function PageLoader() {
   return (
@@ -103,6 +104,7 @@ function App() {
             <Route path="/admin/reports" element={<Reports />} />
             <Route path="/admin/settings" element={<SystemSettings />} />
             <Route path="/admin/tutoriais" element={<TutorialsManagement />} />
+            <Route path="/admin/usuarios" element={<AdminUsersManagement />} />
 
             {/* Institucional */}
             <Route path="/termos" element={<LegalPage />} />

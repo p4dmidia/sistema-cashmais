@@ -2,6 +2,8 @@ import { useState, FormEvent } from 'react';
 import { Link } from 'react-router';
 import { Lock, User, AlertCircle, Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import OrganoLogo from '@/react-app/components/OrganoLogo';
+import { clearAuthCache, verifyAdminSession } from '@/react-app/hooks/useAuth';
+import { getFirstAllowedAdminPath } from '@/react-app/lib/organoAdminPermissions';
 
 export default function AdminLogin() {
   const [formData, setFormData] = useState({ username: '', password: '' });
@@ -28,11 +30,13 @@ export default function AdminLogin() {
 
       if (res.ok) {
         const data = await res.json();
+        clearAuthCache();
         if (data?.token) {
           localStorage.setItem('admin_token', data.token);
         }
-        await new Promise((r) => setTimeout(r, 300));
-        window.location.href = '/admin/dashboard';
+        const resolvedAdmin = await verifyAdminSession(true);
+        const targetPath = getFirstAllowedAdminPath(resolvedAdmin);
+        window.location.href = targetPath;
       } else {
         let errorData: any = {};
         try {

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '@/react-app/lib/authFetch';
+import { supabase } from '@/react-app/lib/supabase';
+import type { AdminPermissionsMap } from '@/react-app/lib/organoAdminPermissions';
 
 export interface AuthUser {
   id: number;
@@ -10,6 +12,8 @@ export interface AuthUser {
   phone?: string;
   referral_code?: string;
   username?: string;
+  is_super_admin?: boolean;
+  permissions?: AdminPermissionsMap | null;
   profile?: {
     role: string;
   };
@@ -65,6 +69,33 @@ export async function verifyAdminSession(forceRefresh = false): Promise<AuthUser
 
   const promise = (async (): Promise<AuthUser | null> => {
     try {
+      // Caminho rápido e com permissões: RPC direta no Supabase (~30ms)
+      const { data: rpcAdmin, error: rpcErr } = await supabase.rpc('organo_admin_get_my_permissions', {
+        p_session_token: token,
+      });
+
+      if (!rpcErr && rpcAdmin && (rpcAdmin as any).id) {
+        const a = rpcAdmin as any;
+        const adminUser: AuthUser = {
+          id: Number(a.id),
+          username: a.username,
+          email: a.email,
+          full_name: a.full_name,
+          is_super_admin: Boolean(a.is_super_admin),
+          permissions: a.permissions ?? null,
+          profile: { role: 'admin' },
+        };
+        cachedAdmin = { token, user: adminUser, fetchedAt: Date.now() };
+        return adminUser;
+      }
+
+      if (rpcErr && /inválida|expirada|ausente/i.test(rpcErr.message || '')) {
+        localStorage.removeItem('admin_token');
+        cachedAdmin = null;
+        return null;
+      }
+
+      // Fallback automático para /api/admin/me caso a migration ainda não tenha sido aplicada
       const response = await authenticatedFetch('/api/admin/me');
       if (response.ok) {
         const data = await response.json();

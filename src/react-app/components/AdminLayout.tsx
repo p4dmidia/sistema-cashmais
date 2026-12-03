@@ -16,9 +16,15 @@ import {
   ShoppingBag,
   CalendarCheck,
   Award,
+  ShieldCheck,
 } from 'lucide-react';
 import OrganoLogo from './OrganoLogo';
 import { useAuth } from '@/react-app/hooks/useAuth';
+import {
+  canAccessAdminScreen,
+  getFirstAllowedAdminPath,
+  type AdminScreenKey,
+} from '@/react-app/lib/organoAdminPermissions';
 
 interface AdminLayoutProps {
   children: React.ReactNode;
@@ -30,7 +36,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   const navigate = useNavigate();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { logout } = useAuth();
+  const { user: adminUser, logout } = useAuth();
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
@@ -44,19 +50,25 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
     }
   };
 
-  const menuItems = [
-    { path: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-    { path: '/admin/pedidos', icon: ShoppingBag, label: 'Pedidos' },
-    { path: '/admin/produtos', icon: Package, label: 'Produtos' },
-    { path: '/admin/banners', icon: ImageIcon, label: 'Banners' },
-    { path: '/admin/fechamento', icon: CalendarCheck, label: 'Fechamento Mensal' },
-    { path: '/admin/premiacoes', icon: Award, label: 'Premiações 7★' },
-    { path: '/admin/withdrawals', icon: CreditCard, label: 'Saques PIX' },
-    { path: '/admin/affiliates', icon: Users, label: 'Participantes' },
-    { path: '/admin/reports', icon: BarChart3, label: 'Relatórios' },
-    { path: '/admin/settings', icon: Settings, label: 'Regras & Configs' },
-    { path: '/admin/tutoriais', icon: PlayCircle, label: 'Tutoriais' },
+  const allMenuItems: { path: string; icon: any; label: string; key: AdminScreenKey }[] = [
+    { path: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard', key: 'dashboard' },
+    { path: '/admin/pedidos', icon: ShoppingBag, label: 'Pedidos', key: 'orders' },
+    { path: '/admin/produtos', icon: Package, label: 'Produtos', key: 'products' },
+    { path: '/admin/banners', icon: ImageIcon, label: 'Banners', key: 'banners' },
+    { path: '/admin/fechamento', icon: CalendarCheck, label: 'Fechamento Mensal', key: 'closings' },
+    { path: '/admin/premiacoes', icon: Award, label: 'Premiações 7★', key: 'awards' },
+    { path: '/admin/withdrawals', icon: CreditCard, label: 'Saques PIX', key: 'withdrawals' },
+    { path: '/admin/affiliates', icon: Users, label: 'Participantes', key: 'affiliates' },
+    { path: '/admin/reports', icon: BarChart3, label: 'Relatórios', key: 'reports' },
+    { path: '/admin/settings', icon: Settings, label: 'Regras & Configs', key: 'settings' },
+    { path: '/admin/tutoriais', icon: PlayCircle, label: 'Tutoriais', key: 'tutorials' },
+    { path: '/admin/usuarios', icon: ShieldCheck, label: 'Usuários Admin', key: 'admin_users' },
   ];
+
+  const menuItems = allMenuItems.filter((item) =>
+    adminUser ? canAccessAdminScreen(adminUser, item.key) : true
+  );
+  const homeAdminPath = getFirstAllowedAdminPath(adminUser);
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-[#1A1A1A] flex flex-col">
@@ -71,7 +83,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <Link to="/admin/dashboard" className="flex items-center gap-3">
+            <Link to={homeAdminPath} className="flex items-center gap-3">
               <OrganoLogo variant="horizontal" />
               <span className="hidden sm:inline-block text-[10px] uppercase tracking-[0.18em] px-2 py-0.5 bg-[#1F361D]/10 text-[#1F361D] font-semibold">
                 Admin
@@ -149,8 +161,10 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 
           <div className="border-t border-[#E5E5E5] p-4">
             <div className="text-xs text-[#767676] mb-3">
-              <p className="font-semibold text-[#1A1A1A]">Administrador</p>
-              <p>Organo Conecta</p>
+              <p className="font-semibold text-[#1A1A1A] truncate">
+                {adminUser?.full_name || 'Administrador'}
+              </p>
+              <p className="truncate">{adminUser?.username ? `@${adminUser.username}` : 'Organo Conecta'}</p>
             </div>
             <button
               type="button"
