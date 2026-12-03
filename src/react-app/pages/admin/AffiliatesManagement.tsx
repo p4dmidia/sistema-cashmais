@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import { supabase } from '@/react-app/lib/supabase';
 
 interface Affiliate {
   id: number;
@@ -58,18 +59,34 @@ interface EditFormData {
   whatsapp: string;
 }
 
+let cachedAffiliatesPage: {
+  token: string;
+  affiliates: Affiliate[];
+  globalStats: GlobalStats | null;
+  pagination: Pagination;
+} | null = null;
+
+function getInitialAffiliatesCache() {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') || '' : '';
+  if (!token || !cachedAffiliatesPage || cachedAffiliatesPage.token !== token) return null;
+  return cachedAffiliatesPage;
+}
+
 function AffiliatesManagementContent() {
-  const [affiliates, setAffiliates] = useState<Affiliate[]>([]);
-  const [globalStats, setGlobalStats] = useState<GlobalStats | null>(null);
-  const [pagination, setPagination] = useState<Pagination>({
-    page: 1,
-    limit: 20,
-    total: 0,
-    totalPages: 0,
-  });
+  const initialCache = getInitialAffiliatesCache();
+  const [affiliates, setAffiliates] = useState<Affiliate[]>(initialCache?.affiliates || []);
+  const [globalStats, setGlobalStats] = useState<GlobalStats | null>(initialCache?.globalStats || null);
+  const [pagination, setPagination] = useState<Pagination>(
+    initialCache?.pagination || {
+      page: 1,
+      limit: 20,
+      total: 0,
+      totalPages: 0,
+    }
+  );
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(!initialCache);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
 
   const [editModal, setEditModal] = useState<{ open: boolean; affiliate: Affiliate | null }>({
@@ -95,12 +112,52 @@ function AffiliatesManagementContent() {
   const searchTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    loadAffiliatesData();
+    const isInitialDefaultQuery = Boolean(initialCache) && pagination.page === 1 && debouncedSearch === '';
+    loadAffiliatesData(isInitialDefaultQuery);
   }, [pagination.page, debouncedSearch]);
 
   const loadAffiliatesData = async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
+      const adminToken = localStorage.getItem('admin_token') || '';
+
+      // Caminho rápido: 1 única RPC agregada no Supabase (< 80ms)
+      const { data: rpcData, error: rpcError } = await supabase.rpc(
+        'organo_admin_get_affiliates_overview',
+        {
+          p_session_token: adminToken,
+          p_page: pagination.page,
+          p_limit: pagination.limit,
+          p_search: debouncedSearch,
+        }
+      );
+
+      if (!rpcError && rpcData && Array.isArray((rpcData as any).affiliates)) {
+        const nextStats = (rpcData as any).stats || null;
+        const nextList = (rpcData as any).affiliates as Affiliate[];
+        const nextPagination = (rpcData as any).pagination || {
+          page: pagination.page,
+          limit: pagination.limit,
+          total: nextList.length,
+          totalPages: 1,
+        };
+
+        if (nextStats) setGlobalStats(nextStats);
+        setAffiliates(nextList);
+        setPagination(nextPagination);
+
+        if (adminToken && pagination.page === 1 && debouncedSearch === '') {
+          cachedAffiliatesPage = {
+            token: adminToken,
+            affiliates: nextList,
+            globalStats: nextStats,
+            pagination: nextPagination,
+          };
+        }
+        return;
+      }
+
+      // Fallback automático para as rotas legadas caso a RPC ainda não tenha sido aplicada
       const { authenticatedFetch } = await import('@/react-app/lib/authFetch');
       const [statsResponse, affiliatesResponse] = await Promise.all([
         authenticatedFetch('/api/admin/affiliates/stats'),
@@ -113,19 +170,35 @@ function AffiliatesManagementContent() {
         ),
       ]);
 
+      let nextStats: GlobalStats | null = globalStats;
       if (statsResponse.ok) {
-        setGlobalStats(await statsResponse.json());
+        nextStats = await statsResponse.json();
+        setGlobalStats(nextStats);
       }
       if (affiliatesResponse.ok) {
         const affiliatesData = await affiliatesResponse.json();
-        setAffiliates(affiliatesData.affiliates || []);
-        setPagination(
-          affiliatesData.pagination || { page: 1, limit: 20, total: 0, totalPages: 0 }
-        );
+        const nextList = affiliatesData.affiliates || [];
+        const nextPagination = affiliatesData.pagination || {
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+        };
+        setAffiliates(nextList);
+        setPagination(nextPagination);
+
+        if (adminToken && pagination.page === 1 && debouncedSearch === '') {
+          cachedAffiliatesPage = {
+            token: adminToken,
+            affiliates: nextList,
+            globalStats: nextStats,
+            pagination: nextPagination,
+          };
+        }
       }
     } catch (error) {
       console.error('Error loading affiliates data:', error);
-      toast.error('Erro ao carregar participantes.');
+      if (!silent) toast.error('Erro ao carregar participantes.');
     } finally {
       setIsLoading(false);
     }
