@@ -26,6 +26,7 @@ import {
   buildEmptyAdminPermissions,
   canUseAdminOption,
   countEnabledAdminScreens,
+  isPrimarySuperAdminUsername,
   type AdminPermissionsMap,
   type AdminScreenKey,
 } from '@/react-app/lib/organoAdminPermissions';
@@ -128,7 +129,7 @@ function AdminUsersManagementContent() {
   };
 
   const openEditModal = (u: AdminUserRow) => {
-    const isPrimary = Boolean(u.is_primary_super_admin || u.username.toLowerCase() === 'cashmais');
+    const isPrimary = Boolean(u.is_primary_super_admin || isPrimarySuperAdminUsername(u.username));
     setIsEditingPrimary(isPrimary);
     setForm({
       id: u.id,
@@ -254,8 +255,8 @@ function AdminUsersManagementContent() {
 
   const handleToggleActive = async (u: AdminUserRow) => {
     if (!canManage) return;
-    if (u.is_primary_super_admin || u.username.toLowerCase() === 'cashmais') {
-      toast.error('O Super Admin principal (cashmais) não pode ser desativado.');
+    if (u.is_primary_super_admin || isPrimarySuperAdminUsername(u.username)) {
+      toast.error('O Super Admin principal não pode ser desativado.');
       return;
     }
 
@@ -282,8 +283,8 @@ function AdminUsersManagementContent() {
 
   const handleDelete = async (u: AdminUserRow) => {
     if (!canManage) return;
-    if (u.is_primary_super_admin || u.username.toLowerCase() === 'cashmais') {
-      toast.error('O Super Admin principal (cashmais) não pode ser excluído.');
+    if (u.is_primary_super_admin || isPrimarySuperAdminUsername(u.username)) {
+      toast.error('O Super Admin principal não pode ser excluído.');
       return;
     }
     if (!window.confirm(`Deseja realmente excluir o usuário "${u.full_name}" (@${u.username})?`)) {
@@ -357,7 +358,7 @@ function AdminUsersManagementContent() {
           <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4">
             {usersPagination.paginatedItems.map((u) => {
-              const isPrimary = Boolean(u.is_primary_super_admin || u.username.toLowerCase() === 'cashmais');
+              const isPrimary = Boolean(u.is_primary_super_admin || isPrimarySuperAdminUsername(u.username));
               const isSuper = Boolean(u.is_super_admin || isPrimary || u.permissions === null);
               const enabledCount = countEnabledAdminScreens(u);
               const enabledScreens = isSuper

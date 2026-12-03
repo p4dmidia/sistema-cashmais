@@ -13,7 +13,7 @@ ALTER TABLE public.admin_users
 -- Garante que o usuário principal (cashmais) seja sempre Super Admin
 UPDATE public.admin_users
 SET is_super_admin = true
-WHERE LOWER(username) = 'cashmais'
+WHERE LOWER(username) IN ('organo', 'cashmais')
    OR id = (SELECT MIN(id) FROM public.admin_users);
 
 -- 1) Retorna perfil + permissões do admin autenticado (rápido e direto)
@@ -57,7 +57,7 @@ BEGIN
     'email', v_admin.email,
     'full_name', v_admin.full_name,
     'is_active', v_admin.is_active,
-    'is_super_admin', (v_admin.is_super_admin OR LOWER(v_admin.username) = 'cashmais'),
+    'is_super_admin', (v_admin.is_super_admin OR LOWER(v_admin.username) IN ('organo', 'cashmais')),
     'permissions', v_admin.permissions
   );
 END;
@@ -97,7 +97,7 @@ BEGIN
     RAISE EXCEPTION 'Sessão administrativa inválida ou expirada.';
   END IF;
 
-  IF v_caller.is_super_admin OR LOWER(v_caller.username) = 'cashmais' OR v_caller.permissions IS NULL THEN
+  IF v_caller.is_super_admin OR LOWER(v_caller.username) IN ('organo', 'cashmais') OR v_caller.permissions IS NULL THEN
     RETURN v_caller.id;
   END IF;
 
@@ -137,13 +137,13 @@ BEGIN
         'email', au.email,
         'full_name', au.full_name,
         'is_active', au.is_active,
-        'is_super_admin', (au.is_super_admin OR LOWER(au.username) = 'cashmais'),
-        'is_primary_super_admin', (LOWER(au.username) = 'cashmais'),
+        'is_super_admin', (au.is_super_admin OR LOWER(au.username) IN ('organo', 'cashmais')),
+        'is_primary_super_admin', (LOWER(au.username) IN ('organo', 'cashmais')),
         'permissions', au.permissions,
         'created_at', au.created_at,
         'updated_at', au.updated_at
       )
-      ORDER BY (LOWER(au.username) = 'cashmais') DESC, au.id ASC
+      ORDER BY (LOWER(au.username) IN ('organo', 'cashmais')) DESC, au.id ASC
     ),
     '[]'::jsonb
   )
@@ -233,7 +233,7 @@ BEGIN
       RAISE EXCEPTION 'Usuário administrativo não encontrado.';
     END IF;
 
-    IF LOWER(v_existing.username) = 'cashmais' THEN
+    IF LOWER(v_existing.username) IN ('organo', 'cashmais') THEN
       -- Protege o Super Admin principal contra desativação ou perda de privilégio
       IF NOT COALESCE(p_is_active, true) THEN
         RAISE EXCEPTION 'O Super Admin principal (cashmais) não pode ser desativado.';
@@ -301,7 +301,7 @@ BEGIN
   IF v_target.id IS NULL THEN
     RAISE EXCEPTION 'Usuário administrativo não encontrado.';
   END IF;
-  IF LOWER(v_target.username) = 'cashmais' THEN
+  IF LOWER(v_target.username) IN ('organo', 'cashmais') THEN
     RAISE EXCEPTION 'O Super Admin principal (cashmais) não pode ser excluído.';
   END IF;
   IF v_target.id = v_caller_id THEN

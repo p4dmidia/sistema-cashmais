@@ -181,10 +181,15 @@ export function buildEmptyAdminPermissions(): AdminPermissionsMap {
   return map;
 }
 
+export function isPrimarySuperAdminUsername(username?: string | null): boolean {
+  const u = (username || '').toLowerCase();
+  return u === 'organo' || u === 'cashmais';
+}
+
 export function isAdminSuperUser(admin?: AdminPermissionSubject | null): boolean {
   if (!admin) return false;
   if (admin.is_super_admin) return true;
-  if (admin.username && admin.username.toLowerCase() === 'cashmais') return true;
+  if (isPrimarySuperAdminUsername(admin.username)) return true;
   // Compatibilidade retroativa: antes da migration ou sem mapa de permissões, mantém acesso total
   if (admin.permissions === null || admin.permissions === undefined) return true;
   return false;
