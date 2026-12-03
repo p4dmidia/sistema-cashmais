@@ -14,6 +14,7 @@ import {
 import toast from 'react-hot-toast';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import AdminPagination, { usePagination } from '@/react-app/components/admin/AdminPagination';
 import { supabase } from '@/react-app/lib/supabase';
 
 interface VideoTutorial {
@@ -33,6 +34,8 @@ function TutorialsManagementContent() {
   const [showModal, setShowModal] = useState(false);
   const [editingTutorial, setEditingTutorial] = useState<VideoTutorial | null>(null);
   const [selectedPreviewVideo, setSelectedPreviewVideo] = useState<VideoTutorial | null>(null);
+
+  const tutorialsPagination = usePagination(tutorials, 10);
 
   const isDirectVideo = (url: string): boolean => {
     if (!url) return false;
@@ -352,7 +355,7 @@ function TutorialsManagementContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0F0F0]">
-                  {tutorials.map((tutorial) => {
+                  {tutorialsPagination.paginatedItems.map((tutorial) => {
                     const thumb = getThumbnailPreview(
                       tutorial.video_url,
                       tutorial.thumbnail_url || ''
@@ -446,6 +449,14 @@ function TutorialsManagementContent() {
             </div>
           )}
         </div>
+        <AdminPagination
+          page={tutorialsPagination.page}
+          totalPages={tutorialsPagination.totalPages}
+          totalItems={tutorialsPagination.totalItems}
+          pageSize={tutorialsPagination.pageSize}
+          onPageChange={tutorialsPagination.setPage}
+          itemLabel="tutoriais"
+        />
       </div>
 
       {/* Modal Adicionar / Editar */}

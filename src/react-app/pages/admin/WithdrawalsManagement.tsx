@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { CreditCard, Check, X, Clock, RefreshCw, CheckCircle2 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import AdminPagination, { usePagination } from '@/react-app/components/admin/AdminPagination';
 import {
   type OrganoWithdrawal,
   fetchAdminOrganoWithdrawals,
@@ -16,7 +17,10 @@ function WithdrawalsManagementContent() {
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<number | null>(null);
 
+  const withdrawalsPagination = usePagination(withdrawals, 10);
+
   useEffect(() => {
+    withdrawalsPagination.setPage(1);
     loadWithdrawals();
   }, [statusFilter]);
 
@@ -104,6 +108,7 @@ function WithdrawalsManagementContent() {
             <p className="text-sm font-medium text-[#1A1A1A]">Nenhum saque neste filtro</p>
           </div>
         ) : (
+          <div className="space-y-4">
           <div className="bg-white border border-[#E5E5E5] overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -117,7 +122,7 @@ function WithdrawalsManagementContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F0F0F0]">
-                {withdrawals.map((w) => (
+                {withdrawalsPagination.paginatedItems.map((w) => (
                   <tr key={w.id} className="hover:bg-[#FAF9F6]/60">
                     <td className="py-3 px-4">
                       <p className="font-medium text-[#1A1A1A]">{w.full_name}</p>
@@ -175,6 +180,15 @@ function WithdrawalsManagementContent() {
                 ))}
               </tbody>
             </table>
+          </div>
+          <AdminPagination
+            page={withdrawalsPagination.page}
+            totalPages={withdrawalsPagination.totalPages}
+            totalItems={withdrawalsPagination.totalItems}
+            pageSize={withdrawalsPagination.pageSize}
+            onPageChange={withdrawalsPagination.setPage}
+            itemLabel="saques"
+          />
           </div>
         )}
       </div>

@@ -27,6 +27,7 @@ import {
 } from 'recharts';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import AdminPagination, { usePagination } from '@/react-app/components/admin/AdminPagination';
 import { supabase } from '@/react-app/lib/supabase';
 import { formatBRL } from '@/react-app/lib/organoCatalog';
 
@@ -159,6 +160,8 @@ function ReportsContent() {
       })),
     [data.top_products]
   );
+
+  const reportOrdersPagination = usePagination(data.orders, 10);
 
   const handleExportPDF = async () => {
     try {
@@ -670,7 +673,7 @@ function ReportsContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0F0F0]">
-                  {data.orders.map((o) => {
+                  {reportOrdersPagination.paginatedItems.map((o) => {
                     const isPaid = o.payment_status === 'approved';
                     const isCancelled = o.status === 'cancelled';
                     return (
@@ -720,6 +723,14 @@ function ReportsContent() {
             </div>
           )}
         </div>
+        <AdminPagination
+          page={reportOrdersPagination.page}
+          totalPages={reportOrdersPagination.totalPages}
+          totalItems={reportOrdersPagination.totalItems}
+          pageSize={reportOrdersPagination.pageSize}
+          onPageChange={reportOrdersPagination.setPage}
+          itemLabel="pedidos"
+        />
       </div>
     </AdminLayout>
   );

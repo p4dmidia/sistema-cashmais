@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import AdminPagination, { usePagination } from '@/react-app/components/admin/AdminPagination';
 import {
   type OrganoCommissionProfile,
   fetchAdminCommissionProfiles,
@@ -285,6 +286,9 @@ function ProductsManagementContent() {
     form.compare_at_price ? Number(form.compare_at_price) : null
   );
 
+  const productsPagination = usePagination(filteredProducts, 10);
+  const categoriesPagination = usePagination(categories, 10);
+
   return (
     <AdminLayout theme="organo">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -450,7 +454,7 @@ function ProductsManagementContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F0F0F0] text-xs">
-                    {filteredProducts.map((p) => {
+                    {productsPagination.paginatedItems.map((p) => {
                       const off = getDiscountPercentage(p.retail_price, p.compare_at_price);
                       return (
                         <tr key={p.id} className="hover:bg-[#FAF9F6]/60">
@@ -572,9 +576,18 @@ function ProductsManagementContent() {
                 </table>
               </div>
             )}
+            <AdminPagination
+              page={productsPagination.page}
+              totalPages={productsPagination.totalPages}
+              totalItems={productsPagination.totalItems}
+              pageSize={productsPagination.pageSize}
+              onPageChange={productsPagination.setPage}
+              itemLabel="produtos"
+            />
           </div>
         ) : (
           /* ABA CATEGORIAS */
+          <div className="space-y-4">
           <div className="bg-white border border-[#E5E5E5] overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -587,7 +600,7 @@ function ProductsManagementContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F0F0F0] text-xs">
-                {categories.map((c) => (
+                {categoriesPagination.paginatedItems.map((c) => (
                   <tr key={c.id} className="hover:bg-[#FAF9F6]/60">
                     <td className="py-3 px-4">{c.display_order}</td>
                     <td className="py-3 px-4 font-medium text-[#1A1A1A]">{c.name}</td>
@@ -621,6 +634,15 @@ function ProductsManagementContent() {
                 ))}
               </tbody>
             </table>
+          </div>
+          <AdminPagination
+            page={categoriesPagination.page}
+            totalPages={categoriesPagination.totalPages}
+            totalItems={categoriesPagination.totalItems}
+            pageSize={categoriesPagination.pageSize}
+            onPageChange={categoriesPagination.setPage}
+            itemLabel="categorias"
+          />
           </div>
         )}
       </div>

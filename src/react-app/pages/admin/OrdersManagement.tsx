@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import AdminPagination, { usePagination } from '@/react-app/components/admin/AdminPagination';
 import {
   type OrganoOrder,
   fetchAdminOrganoOrders,
@@ -33,7 +34,10 @@ function OrdersManagementContent() {
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [trackingDrafts, setTrackingDrafts] = useState<Record<number, string>>({});
 
+  const ordersPagination = usePagination(orders, 10);
+
   useEffect(() => {
+    ordersPagination.setPage(1);
     loadOrders();
   }, [statusFilter]);
 
@@ -174,7 +178,7 @@ function OrdersManagementContent() {
           </div>
         ) : (
           <div className="space-y-4">
-            {orders.map((order) => (
+            {ordersPagination.paginatedItems.map((order) => (
               <div key={order.id} className="bg-white border border-[#E5E5E5] p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F2F2F2] pb-3">
                   <div>
@@ -281,6 +285,14 @@ function OrdersManagementContent() {
                 </div>
               </div>
             ))}
+            <AdminPagination
+              page={ordersPagination.page}
+              totalPages={ordersPagination.totalPages}
+              totalItems={ordersPagination.totalItems}
+              pageSize={ordersPagination.pageSize}
+              onPageChange={ordersPagination.setPage}
+              itemLabel="pedidos"
+            />
           </div>
         )}
       </div>

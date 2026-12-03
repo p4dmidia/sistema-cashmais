@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import AdminPagination, { usePagination } from '@/react-app/components/admin/AdminPagination';
 import {
   type OrganoBanner,
   fetchAdminBanners,
@@ -39,6 +40,8 @@ function BannersManagementContent() {
   const [saving, setSaving] = useState(false);
   const [uploadingDesktop, setUploadingDesktop] = useState(false);
   const [uploadingMobile, setUploadingMobile] = useState(false);
+
+  const bannersPagination = usePagination(banners, 10);
 
   useEffect(() => {
     loadBanners();
@@ -166,7 +169,7 @@ function BannersManagementContent() {
           </div>
         ) : (
           <div className="space-y-4">
-            {banners.map((b) => (
+            {bannersPagination.paginatedItems.map((b) => (
               <div
                 key={b.id}
                 className="bg-white border border-[#E5E5E5] p-4 flex flex-col md:flex-row gap-4 items-start md:items-center"
@@ -222,6 +225,14 @@ function BannersManagementContent() {
                 </div>
               </div>
             ))}
+            <AdminPagination
+              page={bannersPagination.page}
+              totalPages={bannersPagination.totalPages}
+              totalItems={bannersPagination.totalItems}
+              pageSize={bannersPagination.pageSize}
+              onPageChange={bannersPagination.setPage}
+              itemLabel="banners"
+            />
           </div>
         )}
       </div>

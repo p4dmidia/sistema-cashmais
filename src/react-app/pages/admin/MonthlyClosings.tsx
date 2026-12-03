@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import AdminPagination, { usePagination } from '@/react-app/components/admin/AdminPagination';
 import { supabase } from '@/react-app/lib/supabase';
 import { formatBRL } from '@/react-app/lib/organoCatalog';
 
@@ -54,6 +55,8 @@ function MonthlyClosingsContent() {
   const [history, setHistory] = useState<ClosingRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
+
+  const historyPagination = usePagination(history, 10);
 
   useEffect(() => {
     loadData();
@@ -327,7 +330,7 @@ function MonthlyClosingsContent() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F0F0F0]">
-                      {history.map((c) => (
+                      {historyPagination.paginatedItems.map((c) => (
                         <tr key={c.id} className="hover:bg-[#FAF9F6]/60">
                           <td className="py-3 px-4 font-semibold text-[#1A1A1A]">{c.reference_month}</td>
                           <td className="py-3 px-3">
@@ -370,6 +373,14 @@ function MonthlyClosingsContent() {
                 </div>
               )}
             </div>
+            <AdminPagination
+              page={historyPagination.page}
+              totalPages={historyPagination.totalPages}
+              totalItems={historyPagination.totalItems}
+              pageSize={historyPagination.pageSize}
+              onPageChange={historyPagination.setPage}
+              itemLabel="fechamentos"
+            />
           </>
         )}
       </div>

@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Award, CheckCircle2, Clock, Gift, RefreshCw, Star } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import AdminPagination, { usePagination } from '@/react-app/components/admin/AdminPagination';
 import {
   type OrganoAward,
   fetchAdminOrganoAwards,
@@ -16,7 +17,10 @@ function AwardsManagementContent() {
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<number | null>(null);
 
+  const awardsPagination = usePagination(awards, 10);
+
   useEffect(() => {
+    awardsPagination.setPage(1);
     loadAwards();
   }, [statusFilter]);
 
@@ -99,6 +103,7 @@ function AwardsManagementContent() {
             </p>
           </div>
         ) : (
+          <div className="space-y-4">
           <div className="bg-white border border-[#E5E5E5] overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -112,7 +117,7 @@ function AwardsManagementContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F0F0F0]">
-                {awards.map((aw) => (
+                {awardsPagination.paginatedItems.map((aw) => (
                   <tr key={aw.id} className="hover:bg-[#FAF9F6]/60">
                     <td className="py-3 px-4">
                       <p className="font-medium text-[#1A1A1A]">{aw.full_name}</p>
@@ -171,6 +176,15 @@ function AwardsManagementContent() {
                 ))}
               </tbody>
             </table>
+          </div>
+          <AdminPagination
+            page={awardsPagination.page}
+            totalPages={awardsPagination.totalPages}
+            totalItems={awardsPagination.totalItems}
+            pageSize={awardsPagination.pageSize}
+            onPageChange={awardsPagination.setPage}
+            itemLabel="premiações"
+          />
           </div>
         )}
       </div>

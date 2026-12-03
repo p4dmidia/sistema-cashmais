@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
+import AdminPagination, { usePagination } from '@/react-app/components/admin/AdminPagination';
 import { supabase } from '@/react-app/lib/supabase';
 import { useAuth } from '@/react-app/hooks/useAuth';
 import {
@@ -96,6 +97,8 @@ function AdminUsersManagementContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState<AdminUserForm>(createEmptyForm);
   const [isEditingPrimary, setIsEditingPrimary] = useState(false);
+
+  const usersPagination = usePagination(users, 10);
 
   const loadUsers = async () => {
     setLoading(true);
@@ -351,8 +354,9 @@ function AdminUsersManagementContent() {
             <p className="text-sm font-medium text-[#1A1A1A]">Nenhum usuário encontrado.</p>
           </div>
         ) : (
+          <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4">
-            {users.map((u) => {
+            {usersPagination.paginatedItems.map((u) => {
               const isPrimary = Boolean(u.is_primary_super_admin || u.username.toLowerCase() === 'cashmais');
               const isSuper = Boolean(u.is_super_admin || isPrimary || u.permissions === null);
               const enabledCount = countEnabledAdminScreens(u);
@@ -464,6 +468,15 @@ function AdminUsersManagementContent() {
                 </div>
               );
             })}
+          </div>
+          <AdminPagination
+            page={usersPagination.page}
+            totalPages={usersPagination.totalPages}
+            totalItems={usersPagination.totalItems}
+            pageSize={usersPagination.pageSize}
+            onPageChange={usersPagination.setPage}
+            itemLabel="usuários"
+          />
           </div>
         )}
       </div>

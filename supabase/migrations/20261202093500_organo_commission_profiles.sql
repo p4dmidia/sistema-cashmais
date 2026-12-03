@@ -395,8 +395,8 @@ BEGIN
           );
           UPDATE public.affiliates
           SET
-            sponsor_id = COALESCE(v_placement.sponsor_id, v_aff.referred_by_id),
-            position_slot = v_placement.position_slot,
+            sponsor_id = COALESCE(v_placement.target_parent_id, v_aff.referred_by_id),
+            position_slot = v_placement.target_slot,
             is_active = true,
             registration_status = 'active',
             updated_at = NOW()
@@ -413,7 +413,7 @@ BEGIN
       END IF;
 
       IF v_settings.referral_bonus_mode = 'percentage' THEN
-        v_ref_bonus := ROUND((v_order.total_amount * v_settings.referral_bonus_value) / 100.0, 2);
+        v_ref_bonus := ROUND((COALESCE(v_order.subtotal, v_order.total_amount) * v_settings.referral_bonus_value) / 100.0, 2);
       ELSE
         v_ref_bonus := ROUND(v_settings.referral_bonus_value, 2);
       END IF;
