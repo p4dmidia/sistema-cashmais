@@ -456,7 +456,7 @@ export default function Register() {
               {/* Código de Indicação */}
               <div className="bg-[#FAF9F6] border border-[#E5E5E5] p-4 space-y-2">
                 <label className="block text-xs font-medium text-[#1A1A1A]">
-                  Código de Indicação (quem convidou você)
+                  Código de Indicação <span className="text-[#767676] font-normal">(opcional)</span>
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
                   <input
@@ -479,7 +479,11 @@ export default function Register() {
                       <AlertTriangle className="w-3.5 h-3.5" />
                       Código não encontrado ou inativo
                     </span>
-                  ) : null}
+                  ) : (
+                    <span className="text-xs text-[#767676]">
+                      Caso não tenha sido convidado por um participante, pode deixar em branco.
+                    </span>
+                  )}
                 </div>
               </div>
 
