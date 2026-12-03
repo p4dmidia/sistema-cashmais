@@ -347,6 +347,10 @@ export default defineConfig(({ mode }) => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'maskable-icon.png', 'organo-logo.png', 'og-organo.png'],
         workbox: {
           maximumFileSizeToCacheInBytes: 5000000,
+          cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
+          navigateFallbackDenylist: [/^\/api\//, /^\/assets\//],
         },
         devOptions: {
           enabled: false,
