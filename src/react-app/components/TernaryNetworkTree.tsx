@@ -182,19 +182,38 @@ const TreeNode: React.FC<TreeNodeProps> = ({
 
 interface TernaryNetworkTreeProps {
   maxLevels?: number;
+  initialTreeData?: any | null;
 }
 
-const TernaryNetworkTree: React.FC<TernaryNetworkTreeProps> = () => {
+const TernaryNetworkTree: React.FC<TernaryNetworkTreeProps> = ({ initialTreeData }) => {
   const [treeData, setTreeData] = useState<NetworkNode | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialTreeData);
   const [error, setError] = useState<string>('');
   const [selectedNode, setSelectedNode] = useState<NetworkNode | null>(null);
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set(['root']));
   const [loadedLevels, setLoadedLevels] = useState<Set<string>>(new Set());
 
+  const applyRawTreeData = (data: any) => {
+    const convertedData = convertToTernaryStructure(data);
+    setTreeData(convertedData);
+    const initialExpanded = new Set(['root', convertedData?.id || '']);
+    if (convertedData?.children) {
+      Object.values(convertedData.children).forEach((child) => {
+        if (child) initialExpanded.add(child.id);
+      });
+    }
+    setExpandedNodes(initialExpanded);
+    setError('');
+    setLoading(false);
+  };
+
   useEffect(() => {
+    if (initialTreeData) {
+      applyRawTreeData(initialTreeData);
+      return;
+    }
     fetchNetworkTree();
-  }, []);
+  }, [initialTreeData]);
 
   const fetchNetworkTree = async () => {
     try {
@@ -203,23 +222,14 @@ const TernaryNetworkTree: React.FC<TernaryNetworkTreeProps> = () => {
 
       if (response.ok) {
         const data = await response.json();
-        const convertedData = convertToTernaryStructure(data);
-        setTreeData(convertedData);
-        // Expand root and level 1 by default
-        const initialExpanded = new Set(['root', convertedData?.id || '']);
-        if (convertedData?.children) {
-          Object.values(convertedData.children).forEach(child => {
-            if (child) initialExpanded.add(child.id);
-          });
-        }
-        setExpandedNodes(initialExpanded);
+        applyRawTreeData(data);
       } else {
         setError('Erro ao carregar árvore da rede');
+        setLoading(false);
       }
     } catch (error) {
       console.error('Error fetching network tree:', error);
       setError('Erro de conexão');
-    } finally {
       setLoading(false);
     }
   };

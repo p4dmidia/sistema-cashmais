@@ -136,22 +136,30 @@ BEGIN
   IF p_selected_product_ids IS NOT NULL THEN
     FOREACH v_pid IN ARRAY p_selected_product_ids
     LOOP
-      SELECT id, name, sku, main_image_url
+      SELECT id, name, main_image_url, stock_quantity, is_starter_kit_eligible, is_active
       INTO v_prod
       FROM public.organo_products
-      WHERE id = v_pid AND is_active = true AND is_starter_kit_eligible = true;
+      WHERE id = v_pid
+      FOR UPDATE;
 
-      IF v_prod.id IS NULL THEN
+      IF v_prod.id IS NULL OR NOT v_prod.is_active OR NOT v_prod.is_starter_kit_eligible THEN
         RAISE EXCEPTION 'Produto % não é elegível para o kit de cadastro', v_pid;
+      END IF;
+      IF v_prod.stock_quantity < 1 THEN
+        RAISE EXCEPTION 'Produto "%" sem estoque disponível', v_prod.name;
       END IF;
 
       INSERT INTO public.organo_order_items (
-        order_id, product_id, product_name, product_sku, product_image,
-        unit_price, quantity, line_total, commission_enabled
+        order_id, product_id, product_name, product_image_url,
+        quantity, unit_price, line_total, commission_enabled, created_at
       ) VALUES (
-        v_order_id, v_prod.id, v_prod.name, v_prod.sku, v_prod.main_image_url,
-        v_unit_share, 1, v_unit_share, false
+        v_order_id, v_prod.id, v_prod.name, v_prod.main_image_url,
+        1, v_unit_share, v_unit_share, false, NOW()
       );
+
+      UPDATE public.organo_products
+      SET stock_quantity = GREATEST(0, stock_quantity - 1), updated_at = NOW()
+      WHERE id = v_prod.id;
     END LOOP;
   END IF;
 

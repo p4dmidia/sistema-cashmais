@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Users, Activity, Settings2, Eye, EyeOff, TreePine } from 'lucide-react';
 import Layout from '@/react-app/components/Layout';
 import { useAffiliateAuth } from '@/react-app/hooks/useAuth';
+import { supabase } from '@/react-app/lib/supabase';
 import PreferenceToggle from '@/react-app/components/PreferenceToggle';
 import TernaryNetworkTree from '@/react-app/components/TernaryNetworkTree';
 
@@ -35,14 +36,48 @@ interface NetworkStats {
 
 type PreferenceType = 'left' | 'right' | 'center' | 'auto';
 
+let cachedNetworkState: {
+  token: string;
+  members: NetworkMember[];
+  stats: NetworkStats | null;
+  treeData: any | null;
+  preference: PreferenceType;
+} | null = null;
+
+function getInitialNetworkCache() {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('affiliate_token') || '' : '';
+  if (!token || !cachedNetworkState || cachedNetworkState.token !== token) return null;
+  return cachedNetworkState;
+}
+
+function buildNestedTreeFromFlat(root: any, flatNodes: any[]) {
+  if (!root) return null;
+  const map = new Map<string, any>();
+  const rootCopy = { ...root, id: String(root.id), children: [] as any[] };
+  map.set(rootCopy.id, rootCopy);
+
+  const sorted = [...(flatNodes || [])].sort((a, b) => (a.level || 0) - (b.level || 0));
+  for (const n of sorted) {
+    const nodeCopy = { ...n, id: String(n.id), children: [] as any[] };
+    map.set(nodeCopy.id, nodeCopy);
+    const parent = map.get(String(n.sponsor_id));
+    if (parent) {
+      parent.children.push(nodeCopy);
+    }
+  }
+  return rootCopy;
+}
+
 export default function NetworkPage() {
   const navigate = useNavigate();
   const { user: affiliateUser, loading: authLoading } = useAffiliateAuth();
+  const initialCache = getInitialNetworkCache();
 
-  const [loading, setLoading] = useState(true);
-  const [members, setMembers] = useState<NetworkMember[]>([]);
-  const [stats, setStats] = useState<NetworkStats | null>(null);
-  const [preference, setPreference] = useState<PreferenceType>('auto');
+  const [loading, setLoading] = useState(!initialCache);
+  const [members, setMembers] = useState<NetworkMember[]>(initialCache?.members || []);
+  const [stats, setStats] = useState<NetworkStats | null>(initialCache?.stats || null);
+  const [treeData, setTreeData] = useState<any | null>(initialCache?.treeData || null);
+  const [preference, setPreference] = useState<PreferenceType>(initialCache?.preference || 'auto');
   const [updatingPreference, setUpdatingPreference] = useState(false);
   const [showInactive, setShowInactive] = useState(true);
   const [viewMode, setViewMode] = useState<'list' | 'tree'>('tree');
@@ -50,16 +85,54 @@ export default function NetworkPage() {
   useEffect(() => {
     if (!authLoading) {
       if (affiliateUser) {
-        Promise.all([
-          fetchNetworkMembers(),
-          fetchNetworkStats(),
-          fetchNetworkPreference(),
-        ]).finally(() => setLoading(false));
+        loadNetworkFastWithFallback();
       } else {
         navigate('/login');
       }
     }
   }, [affiliateUser, authLoading, navigate]);
+
+  const loadNetworkFastWithFallback = async () => {
+    const token = localStorage.getItem('affiliate_token') || '';
+
+    // Busca preferência em paralelo sem travar a renderização principal
+    fetchNetworkPreference();
+
+    try {
+      // Caminho rápido: 1 única RPC WITH RECURSIVE no Postgres (~50ms)
+      const { data, error } = await supabase.rpc('organo_get_network_overview', {
+        p_affiliate_token: token,
+        p_max_depth: 5,
+      });
+
+      if (!error && data && (data as any).root) {
+        const nextMembers = Array.isArray((data as any).members) ? (data as any).members : [];
+        const nextStats = (data as any).stats || null;
+        const nextTree = buildNestedTreeFromFlat((data as any).root, (data as any).tree_nodes || []);
+
+        setMembers(nextMembers);
+        setStats(nextStats);
+        setTreeData(nextTree);
+        setLoading(false);
+
+        if (token) {
+          cachedNetworkState = {
+            token,
+            members: nextMembers,
+            stats: nextStats,
+            treeData: nextTree,
+            preference,
+          };
+        }
+        return;
+      }
+    } catch {
+      // fallback abaixo
+    }
+
+    // Fallback automático para as rotas legadas caso a RPC ainda não esteja no banco
+    Promise.all([fetchNetworkMembers(), fetchNetworkStats()]).finally(() => setLoading(false));
+  };
 
   const fetchNetworkMembers = async () => {
     try {
@@ -223,7 +296,7 @@ export default function NetworkPage() {
 
           {viewMode === 'tree' ? (
             <div className="bg-white border border-[#E5E5E5] p-4">
-              <TernaryNetworkTree maxLevels={10} />
+              <TernaryNetworkTree maxLevels={10} initialTreeData={treeData} />
             </div>
           ) : (
             <div className="bg-white border border-[#E5E5E5] divide-y divide-[#F0F0F0]">

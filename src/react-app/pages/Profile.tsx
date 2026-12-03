@@ -4,18 +4,48 @@ import toast from 'react-hot-toast';
 import { Save, User, CreditCard } from 'lucide-react';
 import Layout from '@/react-app/components/Layout';
 import { useAffiliateAuth } from '@/react-app/hooks/useAuth';
+import { getCachedParticipantDashboard } from '@/react-app/lib/organoOffice';
+
+let cachedProfileSettings: {
+  token: string;
+  full_name: string;
+  phone: string;
+  pix_key: string;
+  leg_preference: string;
+} | null = null;
+
+function getInitialProfileSettings() {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('affiliate_token') || '' : '';
+  if (token && cachedProfileSettings && cachedProfileSettings.token === token) {
+    return cachedProfileSettings;
+  }
+  const dash = getCachedParticipantDashboard();
+  if (dash?.affiliate) {
+    return {
+      token,
+      full_name: dash.affiliate.full_name || '',
+      phone: dash.affiliate.phone || '',
+      pix_key: dash.affiliate.pix_key || '',
+      leg_preference: 'automatic',
+    };
+  }
+  return null;
+}
 
 export default function Profile() {
   const navigate = useNavigate();
   const { user: affiliateUser, loading: authLoading } = useAffiliateAuth();
+  const initialProfile = getInitialProfileSettings();
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialProfile && !affiliateUser);
   const [saving, setSaving] = useState(false);
 
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [pixKey, setPixKey] = useState('');
-  const [legPreference, setLegPreference] = useState('automatic');
+  const [fullName, setFullName] = useState<string>(initialProfile?.full_name || affiliateUser?.full_name || '');
+  const [phone, setPhone] = useState<string>(
+    initialProfile?.phone || (affiliateUser as any)?.phone || (affiliateUser as any)?.whatsapp || ''
+  );
+  const [pixKey, setPixKey] = useState<string>(initialProfile?.pix_key || '');
+  const [legPreference, setLegPreference] = useState<string>(initialProfile?.leg_preference || 'automatic');
 
   useEffect(() => {
     if (authLoading) return;
@@ -23,8 +53,9 @@ export default function Profile() {
       navigate('/login');
       return;
     }
-    setFullName(affiliateUser.full_name || '');
-    setPhone((affiliateUser as any).phone || (affiliateUser as any).whatsapp || '');
+    setFullName((prev) => prev || affiliateUser.full_name || '');
+    setPhone((prev) => prev || (affiliateUser as any).phone || (affiliateUser as any).whatsapp || '');
+    setLoading(false);
     loadSettings();
   }, [affiliateUser, authLoading, navigate]);
 
@@ -34,10 +65,24 @@ export default function Profile() {
       const res = await authenticatedFetch('/api/affiliate/settings');
       if (res.ok) {
         const data = await res.json();
+        const nextFullName = data.full_name || fullName;
+        const nextPhone = data.phone || phone;
+        const nextPix = data.pix_key ?? pixKey;
+        const nextLeg = data.leg_preference || legPreference;
         if (data.full_name) setFullName(data.full_name);
         if (data.phone) setPhone(data.phone);
         if (data.pix_key) setPixKey(data.pix_key);
         if (data.leg_preference) setLegPreference(data.leg_preference);
+        const token = localStorage.getItem('affiliate_token') || '';
+        if (token) {
+          cachedProfileSettings = {
+            token,
+            full_name: nextFullName,
+            phone: nextPhone,
+            pix_key: nextPix,
+            leg_preference: nextLeg,
+          };
+        }
       }
     } catch {}
     finally {

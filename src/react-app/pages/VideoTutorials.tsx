@@ -3,6 +3,7 @@ import { Play, Search, Film, X } from 'lucide-react';
 import Layout from '@/react-app/components/Layout';
 import StoreLayout from '@/react-app/components/StoreLayout';
 import { useAuth } from '@/react-app/hooks/useAuth';
+import { supabase } from '@/react-app/lib/supabase';
 
 interface VideoTutorial {
   id: string;
@@ -14,12 +15,39 @@ interface VideoTutorial {
   created_at: string;
 }
 
+const TUTORIALS_CACHE_KEY = 'organo_video_tutorials_v1';
+let memoryTutorialsCache: VideoTutorial[] | null = null;
+
+function getCachedTutorials(): VideoTutorial[] {
+  if (memoryTutorialsCache) return memoryTutorialsCache;
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(TUTORIALS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      memoryTutorialsCache = parsed as VideoTutorial[];
+      return memoryTutorialsCache;
+    }
+  } catch {}
+  return [];
+}
+
+function saveCachedTutorials(list: VideoTutorial[]) {
+  memoryTutorialsCache = list;
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TUTORIALS_CACHE_KEY, JSON.stringify(list));
+  } catch {}
+}
+
 export default function VideoTutorials() {
   const { user } = useAuth();
   const isAffiliate = user?.profile?.role === 'affiliate';
 
-  const [tutorials, setTutorials] = useState<VideoTutorial[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialTutorials = getCachedTutorials();
+  const [tutorials, setTutorials] = useState<VideoTutorial[]>(initialTutorials);
+  const [loading, setLoading] = useState(initialTutorials.length === 0);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedVideo, setSelectedVideo] = useState<VideoTutorial | null>(null);
 
@@ -27,23 +55,34 @@ export default function VideoTutorials() {
     fetchTutorials();
   }, []);
 
+  const applyTutorials = (list: VideoTutorial[]) => {
+    setTutorials(list);
+    saveCachedTutorials(list);
+
+    const queryParams = new URLSearchParams(window.location.search);
+    const videoId = queryParams.get('v');
+    if (videoId) {
+      const found = list.find((t: VideoTutorial) => String(t.id) === String(videoId));
+      if (found) {
+        setSelectedVideo(found);
+      }
+    }
+  };
+
   const fetchTutorials = async () => {
     try {
-      setLoading(true);
+      // Caminho rápido: RPC direta no Supabase (~30ms)
+      const { data: rpcData, error: rpcError } = await supabase.rpc('organo_get_video_tutorials');
+      if (!rpcError && rpcData && Array.isArray((rpcData as any).tutorials)) {
+        applyTutorials((rpcData as any).tutorials);
+        return;
+      }
+
+      // Fallback automático para rota legada caso a RPC ainda não tenha sido aplicada
       const response = await fetch('/api/video-tutorials');
       if (response.ok) {
         const data = await response.json();
-        const list = data.tutorials || [];
-        setTutorials(list);
-
-        const queryParams = new URLSearchParams(window.location.search);
-        const videoId = queryParams.get('v');
-        if (videoId) {
-          const found = list.find((t: VideoTutorial) => t.id === videoId);
-          if (found) {
-            setSelectedVideo(found);
-          }
-        }
+        applyTutorials(data.tutorials || []);
       }
     } catch (error) {
       console.error('Error fetching tutorials:', error);
