@@ -279,6 +279,7 @@ export default function Register() {
                 },
               }
             : {
+                mode: 'ENTREGA',
                 cep: cep.trim(),
                 street: street.trim(),
                 number: number.trim(),
@@ -286,6 +287,16 @@ export default function Register() {
                 neighborhood: neighborhood.trim(),
                 city: city.trim(),
                 state: stateUf.trim().toUpperCase(),
+                shipping_details: activeShipping
+                  ? {
+                      id: activeShipping.id,
+                      name: activeShipping.name,
+                      company: activeShipping.company,
+                      delivery_time: activeShipping.delivery_time,
+                      delivery_label: activeShipping.delivery_label,
+                      price: activeShipping.price,
+                    }
+                  : undefined,
                 contract_acceptance: {
                   version: ORGANO_CONTRACT_VERSION,
                   accepted_at: new Date().toISOString(),
@@ -316,6 +327,7 @@ export default function Register() {
             customer_cpf: cpf.trim(),
             payment_method: paymentMethod,
             origin: window.location.origin,
+            retry_nonce: data.resumed ? String(Date.now()) : undefined,
           }),
         });
         if (mpRes.ok) {

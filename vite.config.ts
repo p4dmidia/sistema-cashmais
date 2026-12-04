@@ -63,6 +63,7 @@ function organoMercadoPagoDevPlugin(
             customer_cpf,
             payment_method,
             origin,
+            retry_nonce,
           } = body;
 
           if (!mpAccessToken) {
@@ -103,7 +104,9 @@ function organoMercadoPagoDevPlugin(
               headers: {
                 Authorization: `Bearer ${mpAccessToken}`,
                 'Content-Type': 'application/json',
-                'X-Idempotency-Key': `organo-pix-${order_number}-${order_id}`,
+                'X-Idempotency-Key': retry_nonce
+                  ? `organo-pix-${order_number}-${order_id}-${retry_nonce}`
+                  : `organo-pix-${order_number}-${order_id}`,
               },
               body: JSON.stringify(pixPayload),
             });

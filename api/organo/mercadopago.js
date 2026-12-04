@@ -99,6 +99,7 @@ export default async function handler(req, res) {
     customer_cpf,
     payment_method,
     origin,
+    retry_nonce,
   } = req.body || {};
 
   if (!order_id || !order_number || !total_amount) {
@@ -147,7 +148,9 @@ export default async function handler(req, res) {
         headers: {
           Authorization: `Bearer ${mpToken}`,
           'Content-Type': 'application/json',
-          'X-Idempotency-Key': `organo-pix-${order_number}-${order_id}`,
+          'X-Idempotency-Key': retry_nonce
+            ? `organo-pix-${order_number}-${order_id}-${retry_nonce}`
+            : `organo-pix-${order_number}-${order_id}`,
         },
         body: JSON.stringify(pixPayload),
       });
