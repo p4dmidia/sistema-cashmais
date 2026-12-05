@@ -1210,7 +1210,10 @@ app.post('/api/admin/invoices/generate', async (c) => {
     if (!pagbankToken) return c.json({ error: 'Erro de configuração: Token PagBank ausente' }, 500)
 
     // Formata telefone (PagBank exige area=2 e number=8|9)
-    const rawPhone = String((company as any).telefone || '').replace(/\D/g, '')
+    let rawPhone = String((company as any).telefone || '').replace(/\D/g, '')
+    if (rawPhone.length >= 12 && rawPhone.startsWith('55')) {
+      rawPhone = rawPhone.substring(2)
+    }
     const area = rawPhone.substring(0, 2)
     const number = rawPhone.substring(2).substring(0, 9)
 

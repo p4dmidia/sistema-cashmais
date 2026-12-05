@@ -117,6 +117,67 @@ export function formatBRL(value: number): string {
   }).format(Number(value || 0));
 }
 
+// ======================= LIGHTWEIGHT STOREFRONT CACHE =======================
+const BANNERS_CACHE_KEY = 'organo_public_banners_v1';
+const PRODUCTS_CACHE_KEY = 'organo_public_products_v1';
+
+let memoryBannersCache: OrganoBanner[] | null = null;
+let memoryProductsCache: OrganoProduct[] | null = null;
+
+export function getCachedPublicBanners(): OrganoBanner[] {
+  if (memoryBannersCache) return memoryBannersCache;
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(BANNERS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      memoryBannersCache = parsed as OrganoBanner[];
+      return memoryBannersCache;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function setCachedPublicBanners(banners: OrganoBanner[]): void {
+  memoryBannersCache = banners;
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(BANNERS_CACHE_KEY, JSON.stringify(banners));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function getCachedPublicProducts(): OrganoProduct[] {
+  if (memoryProductsCache) return memoryProductsCache;
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PRODUCTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      memoryProductsCache = parsed as OrganoProduct[];
+      return memoryProductsCache;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function setCachedPublicProducts(products: OrganoProduct[]): void {
+  memoryProductsCache = products;
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 // ======================= PUBLIC STOREFRONT QUERIES =======================
 
 export async function fetchPublicCategories(): Promise<OrganoCategory[]> {
@@ -140,7 +201,9 @@ export async function fetchPublicBanners(): Promise<OrganoBanner[]> {
     .order('id', { ascending: true });
 
   if (error) throw new Error(error.message);
-  return (data || []) as OrganoBanner[];
+  const list = (data || []) as OrganoBanner[];
+  setCachedPublicBanners(list);
+  return list;
 }
 
 export async function fetchPublicProducts(filters: ProductFilters = {}): Promise<OrganoProduct[]> {
@@ -187,6 +250,10 @@ export async function fetchPublicProducts(filters: ProductFilters = {}): Promise
   let items = (data || []).map(normalizeProduct);
   if (filters.categorySlug) {
     items = items.filter((p) => p.category?.slug === filters.categorySlug);
+  }
+  const isUnfiltered = Object.keys(filters).length === 0;
+  if (isUnfiltered) {
+    setCachedPublicProducts(items);
   }
   return items;
 }

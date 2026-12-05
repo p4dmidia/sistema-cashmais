@@ -47,11 +47,11 @@ BEGIN
     'totalActive', COUNT(*) FILTER (WHERE is_active = true),
     'totalInactive', COUNT(*) FILTER (WHERE COALESCE(is_active, false) = false),
     'totalCashbackGenerated', COALESCE((
-      SELECT SUM(amount) FROM public.organo_wallet_entries
+      SELECT SUM(amount) FROM public.organo_wallet_ledger
       WHERE status IN ('available', 'released', 'paid')
     ), 0),
     'totalCommissionsPending', COALESCE((
-      SELECT SUM(amount) FROM public.organo_wallet_entries
+      SELECT SUM(amount) FROM public.organo_wallet_ledger
       WHERE status IN ('blocked', 'pending_release')
     ), 0),
     'newAffiliatesThisMonth', COUNT(*) FILTER (WHERE created_at >= v_month_start)
@@ -105,7 +105,7 @@ BEGIN
       affiliate_id,
       COALESCE(SUM(amount) FILTER (WHERE status IN ('available', 'released', 'paid')), 0)::NUMERIC(12,2) AS earned,
       COALESCE(SUM(amount) FILTER (WHERE status IN ('blocked', 'pending_release')), 0)::NUMERIC(12,2) AS pending
-    FROM public.organo_wallet_entries
+    FROM public.organo_wallet_ledger
     WHERE affiliate_id IN (SELECT id FROM page_rows)
     GROUP BY affiliate_id
   )

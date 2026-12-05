@@ -167,6 +167,7 @@ export default function Checkout() {
       const order = await createOrganoOrder({
         customer: { name: name.trim(), email: email.trim(), cpf: cpf.trim(), phone: phone.trim() },
         shippingAddress: {
+          mode: deliveryMode === 'pickup' ? 'RETIRADA' : 'ENTREGA',
           cep: cep.trim(),
           street: street.trim(),
           number: number.trim(),
@@ -174,6 +175,17 @@ export default function Checkout() {
           neighborhood: neighborhood.trim(),
           city: city.trim(),
           state: stateUf.trim().toUpperCase(),
+          shipping_details:
+            deliveryMode === 'delivery' && selectedShipping
+              ? {
+                  id: selectedShipping.id,
+                  name: selectedShipping.name,
+                  company: selectedShipping.company,
+                  delivery_time: selectedShipping.delivery_time,
+                  delivery_label: selectedShipping.delivery_label,
+                  price: selectedShipping.price,
+                }
+              : undefined,
         },
         shippingMethod,
         shippingCost,

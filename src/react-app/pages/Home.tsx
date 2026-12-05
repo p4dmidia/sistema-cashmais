@@ -10,29 +10,44 @@ import {
   type OrganoProduct,
   fetchPublicBanners,
   fetchPublicProducts,
+  getCachedPublicBanners,
+  getCachedPublicProducts,
 } from '@/react-app/lib/organoCatalog';
 
 export default function Home() {
   const { user } = useAuth();
   const isAffiliate = user?.profile?.role === 'affiliate';
 
-  const [banners, setBanners] = useState<OrganoBanner[]>([]);
-  const [products, setProducts] = useState<OrganoProduct[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [banners, setBanners] = useState<OrganoBanner[]>(() => getCachedPublicBanners());
+  const [products, setProducts] = useState<OrganoProduct[]>(() => getCachedPublicProducts());
+  const [loadingBanners, setLoadingBanners] = useState(() => getCachedPublicBanners().length === 0);
+  const [loadingProducts, setLoadingProducts] = useState(() => getCachedPublicProducts().length === 0);
   const [currentSlide, setCurrentSlide] = useState(0);
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchPublicBanners(), fetchPublicProducts()])
-      .then(([b, p]) => {
+
+    fetchPublicBanners()
+      .then((b) => {
         if (!active) return;
         setBanners(b);
+        setCurrentSlide((prev) => (b.length > 0 && prev >= b.length ? 0 : prev));
+      })
+      .catch((err) => console.error('[Home] Erro ao carregar banners:', err))
+      .finally(() => {
+        if (active) setLoadingBanners(false);
+      });
+
+    fetchPublicProducts()
+      .then((p) => {
+        if (!active) return;
         setProducts(p);
       })
-      .catch((err) => console.error('[Home] Erro ao carregar vitrine:', err))
+      .catch((err) => console.error('[Home] Erro ao carregar produtos:', err))
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setLoadingProducts(false);
       });
+
     return () => {
       active = false;
     };
@@ -84,6 +99,9 @@ export default function Home() {
                     <img
                       src={banner.image_desktop_url}
                       alt={banner.title}
+                      loading={idx === 0 ? 'eager' : 'lazy'}
+                      decoding={idx === 0 ? 'sync' : 'async'}
+                      fetchPriority={idx === 0 ? 'high' : 'low'}
                       className="w-full h-full object-cover"
                     />
                   </picture>
@@ -144,8 +162,11 @@ export default function Home() {
               </>
             )}
           </div>
+        ) : loadingBanners ? (
+          /* Skeleton proporcional (aspect-video) enquanto busca os banners no primeiro acesso — evita flash da tela estática */
+          <div className="relative w-full aspect-video bg-[#EFECE4] animate-pulse" />
         ) : (
-          /* Hero editorial padrão enquanto o Admin ainda não subiu banners no painel */
+          /* Hero editorial padrão somente se não houver nenhum banner ativo cadastrado no Admin */
           <div className="w-full bg-gradient-to-r from-[#EFE6D5] via-[#F5EFE3] to-[#E6DFCE] border-b border-[#EAE5D9]">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 flex flex-col items-center text-center">
               <OrganoLogo variant="full" className="mb-5" />
@@ -183,7 +204,7 @@ export default function Home() {
           Destaques
         </h2>
 
-        {loading ? (
+        {loadingProducts ? (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="animate-pulse space-y-3">

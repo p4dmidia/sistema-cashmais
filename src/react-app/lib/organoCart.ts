@@ -46,6 +46,7 @@ export interface OrganoOrder {
   customer_cpf: string | null;
   customer_phone: string | null;
   shipping_address: {
+    mode?: string;
     cep?: string;
     street?: string;
     number?: string;
@@ -53,6 +54,14 @@ export interface OrganoOrder {
     neighborhood?: string;
     city?: string;
     state?: string;
+    shipping_details?: {
+      id?: string;
+      name?: string;
+      company?: string;
+      delivery_time?: number;
+      delivery_label?: string;
+      price?: number;
+    };
   };
   shipping_method: string;
   shipping_cost: number;
@@ -171,6 +180,7 @@ export async function setOrganoCartItemQuantity(productId: number, quantity: num
 export async function createOrganoOrder(params: {
   customer: { name: string; email: string; cpf?: string; phone?: string };
   shippingAddress: {
+    mode?: string;
     cep: string;
     street: string;
     number: string;
@@ -178,6 +188,14 @@ export async function createOrganoOrder(params: {
     neighborhood: string;
     city: string;
     state: string;
+    shipping_details?: {
+      id?: string;
+      name?: string;
+      company?: string;
+      delivery_time?: number;
+      delivery_label?: string;
+      price?: number;
+    };
   };
   shippingMethod: string;
   shippingCost: number;
