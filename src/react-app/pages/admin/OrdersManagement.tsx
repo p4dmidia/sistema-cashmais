@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   ShoppingBag,
@@ -7,12 +7,16 @@ import {
   CheckCircle2,
   Truck,
   Eye,
+  EyeOff,
   X,
   MapPin,
   User,
   Copy,
   CreditCard,
   Package,
+  PackageCheck,
+  Lock,
+  BarChart3,
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
@@ -23,6 +27,9 @@ import {
   updateAdminOrganoOrder,
 } from '@/react-app/lib/organoCart';
 import { formatBRL } from '@/react-app/lib/organoCatalog';
+import { supabase } from '@/react-app/lib/supabase';
+
+const DEFAULT_LOGISTICS_PASSWORD = 'organo2026';
 
 const ORDER_STATUS_OPTIONS = [
   { value: 'awaiting_payment', label: 'Aguardando Pagamento' },
@@ -33,14 +40,39 @@ const ORDER_STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Cancelado' },
 ];
 
+const ACTIVE_STATUS_FILTER_OPTIONS = ORDER_STATUS_OPTIONS.filter((o) => o.value !== 'delivered');
+
+type OrdersTab = 'active' | 'delivered';
+type DeliveredPeriod = 'all' | 'today' | '7d' | 'this_month' | 'last_month';
+
+function extractShortProductName(rawName: string): string {
+  const clean = String(rawName || 'Produto').trim();
+  // Quebra antes de travessões longos (– / —) ou pipe (|) para manter o nome curto limpo (ex: "Amargol .fase 2", "Depurgem .Q21")
+  const split = clean.split(/\s*[–—|]\s*/);
+  const first = (split[0] || clean).trim();
+  return first.length >= 3 ? first : clean;
+}
+
 function OrdersManagementContent() {
-  const [orders, setOrders] = useState<OrganoOrder[]>([]);
+  const [allOrders, setAllOrders] = useState<OrganoOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<OrdersTab>('active');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [deliveredPeriod, setDeliveredPeriod] = useState<DeliveredPeriod>('all');
   const [search, setSearch] = useState('');
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [trackingDrafts, setTrackingDrafts] = useState<Record<number, string>>({});
   const [selectedOrder, setSelectedOrder] = useState<OrganoOrder | null>(null);
+
+  // Senha interna da logística para confirmar/alterar status Entregue
+  const [logisticsPassword, setLogisticsPassword] = useState<string>(DEFAULT_LOGISTICS_PASSWORD);
+  const [deliveryModal, setDeliveryModal] = useState<{
+    order: OrganoOrder;
+    targetStatus: string;
+  } | null>(null);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [showDeliveryPass, setShowDeliveryPass] = useState(false);
 
   const formatCpfDisplay = (raw?: string | null) => {
     const d = (raw || '').replace(/\D/g, '');
@@ -100,18 +132,111 @@ function OrdersManagementContent() {
     copyText(summary, 'Resumo completo p/ Melhor Envio');
   };
 
-  const ordersPagination = usePagination(orders, 10);
+  const activeOrders = useMemo(
+    () => allOrders.filter((o) => o.status !== 'delivered'),
+    [allOrders]
+  );
+
+  const deliveredOrdersAll = useMemo(
+    () => allOrders.filter((o) => o.status === 'delivered'),
+    [allOrders]
+  );
+
+  const deliveredOrdersFiltered = useMemo(() => {
+    if (deliveredPeriod === 'all') return deliveredOrdersAll;
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOf7d = startOfToday - 6 * 24 * 60 * 60 * 1000;
+    const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+
+    return deliveredOrdersAll.filter((o) => {
+      const ts = new Date(o.created_at).getTime();
+      if (deliveredPeriod === 'today') return ts >= startOfToday;
+      if (deliveredPeriod === '7d') return ts >= startOf7d;
+      if (deliveredPeriod === 'this_month') return ts >= startOfThisMonth;
+      if (deliveredPeriod === 'last_month') return ts >= startOfLastMonth && ts < startOfThisMonth;
+      return true;
+    });
+  }, [deliveredOrdersAll, deliveredPeriod]);
+
+  const visibleOrders = useMemo(() => {
+    if (activeTab === 'delivered') return deliveredOrdersFiltered;
+    if (statusFilter === 'all') return activeOrders;
+    return activeOrders.filter((o) => o.status === statusFilter);
+  }, [activeTab, activeOrders, statusFilter, deliveredOrdersFiltered]);
+
+  // Agrupamento de produtos entregues (soma quantidade por produto)
+  const deliveredProductSummary = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; shortName: string; fullName: string; quantity: number; ordersCount: number }
+    >();
+
+    for (const order of deliveredOrdersFiltered) {
+      const seenInOrder = new Set<string>();
+      for (const item of order.items || []) {
+        const shortName = extractShortProductName(item.product_name);
+        const key = shortName.toLowerCase();
+        const existing = map.get(key);
+        const qty = Number(item.quantity || 0);
+        if (existing) {
+          existing.quantity += qty;
+          if (!seenInOrder.has(key)) {
+            existing.ordersCount += 1;
+            seenInOrder.add(key);
+          }
+        } else {
+          map.set(key, {
+            key,
+            shortName,
+            fullName: item.product_name,
+            quantity: qty,
+            ordersCount: 1,
+          });
+          seenInOrder.add(key);
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.quantity - a.quantity);
+  }, [deliveredOrdersFiltered]);
+
+  const totalDeliveredUnits = useMemo(
+    () => deliveredProductSummary.reduce((acc, p) => acc + p.quantity, 0),
+    [deliveredProductSummary]
+  );
+
+  const ordersPagination = usePagination(visibleOrders, 10);
+
+  useEffect(() => {
+    loadOrders();
+    // Carrega senha customizada da logística se existir em organo_mlm_settings (silencioso)
+    supabase
+      .from('organo_mlm_settings')
+      .select('*')
+      .eq('id', 1)
+      .maybeSingle()
+      .then(
+        ({ data }) => {
+          const customPass = (data as any)?.delivery_confirm_password;
+          if (typeof customPass === 'string' && customPass.trim().length > 0) {
+            setLogisticsPassword(customPass.trim());
+          }
+        },
+        () => {}
+      );
+  }, []);
 
   useEffect(() => {
     ordersPagination.setPage(1);
-    loadOrders();
-  }, [statusFilter]);
+  }, [activeTab, statusFilter, deliveredPeriod]);
 
   const loadOrders = async () => {
     setLoading(true);
     try {
-      const data = await fetchAdminOrganoOrders(statusFilter, search);
-      setOrders(data);
+      const data = await fetchAdminOrganoOrders('all', search);
+      setAllOrders(data);
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao carregar pedidos.');
     } finally {
@@ -136,7 +261,7 @@ function OrdersManagementContent() {
     }
   };
 
-  const handleStatusChange = async (order: OrganoOrder, newStatus: string) => {
+  const executeStatusUpdate = async (order: OrganoOrder, newStatus: string) => {
     setUpdatingId(order.id);
     try {
       await updateAdminOrganoOrder({
@@ -144,13 +269,46 @@ function OrdersManagementContent() {
         status: newStatus,
         paymentStatus: newStatus === 'paid' ? 'approved' : undefined,
       });
-      toast.success('Status atualizado!');
+      if (newStatus === 'delivered') {
+        toast.success(`Pedido #${order.order_number} marcado como Entregue e movido para a aba Entregues!`);
+      } else {
+        toast.success('Status atualizado!');
+      }
       await loadOrders();
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao atualizar status.');
     } finally {
       setUpdatingId(null);
     }
+  };
+
+  const handleStatusChange = async (order: OrganoOrder, newStatus: string) => {
+    if (newStatus === order.status) return;
+    // Exige senha interna da logística para marcar como Entregue ou reabrir um pedido já entregue
+    if (newStatus === 'delivered' || order.status === 'delivered') {
+      setPasswordInput('');
+      setPasswordError('');
+      setShowDeliveryPass(false);
+      setDeliveryModal({ order, targetStatus: newStatus });
+      return;
+    }
+    await executeStatusUpdate(order, newStatus);
+  };
+
+  const handleConfirmDeliveryPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deliveryModal) return;
+
+    if (passwordInput.trim() !== logisticsPassword) {
+      setPasswordError('Senha da logística incorreta. Tente novamente.');
+      return;
+    }
+
+    const { order, targetStatus } = deliveryModal;
+    setDeliveryModal(null);
+    setPasswordInput('');
+    setPasswordError('');
+    await executeStatusUpdate(order, targetStatus);
   };
 
   const handleSaveTracking = async (order: OrganoOrder) => {
@@ -195,6 +353,94 @@ function OrdersManagementContent() {
           </button>
         </div>
 
+        {/* Abas: Em Andamento x Entregues */}
+        <div className="flex items-center gap-2 border-b border-[#E5E5E5]">
+          <button
+            type="button"
+            onClick={() => setActiveTab('active')}
+            className={`px-4 py-3 text-xs font-semibold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-2 ${
+              activeTab === 'active'
+                ? 'border-[#1F361D] text-[#1F361D]'
+                : 'border-transparent text-[#767676] hover:text-[#1A1A1A]'
+            }`}
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span>Em Andamento</span>
+            <span className="px-2 py-0.5 text-[11px] bg-[#FAF9F6] border border-[#E5E5E5] text-[#1A1A1A]">
+              {activeOrders.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('delivered')}
+            className={`px-4 py-3 text-xs font-semibold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-2 ${
+              activeTab === 'delivered'
+                ? 'border-[#1F361D] text-[#1F361D]'
+                : 'border-transparent text-[#767676] hover:text-[#1A1A1A]'
+            }`}
+          >
+            <PackageCheck className="w-4 h-4" />
+            <span>Entregues</span>
+            <span className="px-2 py-0.5 text-[11px] bg-[#1F361D]/10 text-[#1F361D]">
+              {deliveredOrdersAll.length}
+            </span>
+          </button>
+        </div>
+
+        {/* Resumo de Produtos Entregues (visível na aba Entregues) */}
+        {activeTab === 'delivered' && !loading && (
+          <div className="bg-white border border-[#E5E5E5] p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#F0F0F0] pb-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[#1A1A1A] flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-[#1F361D]" />
+                  <span>Resumo de Produtos Entregues</span>
+                </h2>
+                <p className="text-xs text-[#767676] mt-0.5">
+                  Quantidade total expedida agrupada por produto nos pedidos entregues listados abaixo.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-xs">
+                <span className="px-2.5 py-1 bg-[#FAF9F6] border border-[#E5E5E5] text-[#4A4A4A]">
+                  Pedidos: <strong className="text-[#1A1A1A]">{deliveredOrdersFiltered.length}</strong>
+                </span>
+                <span className="px-2.5 py-1 bg-[#1F361D]/10 text-[#1F361D] font-semibold">
+                  Total de Unidades: {totalDeliveredUnits} un
+                </span>
+              </div>
+            </div>
+
+            {deliveredProductSummary.length === 0 ? (
+              <p className="text-xs text-[#767676]">
+                Nenhum produto entregue encontrado neste filtro.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {deliveredProductSummary.map((prod) => (
+                  <div
+                    key={prod.key}
+                    className="border border-[#E5E5E5] bg-[#FAF9F6] p-3.5 flex items-center justify-between gap-3"
+                    title={prod.fullName}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#1A1A1A] truncate">
+                        {prod.shortName}
+                      </p>
+                      <p className="text-[11px] text-[#767676] mt-0.5">
+                        em {prod.ordersCount} {prod.ordersCount === 1 ? 'pedido' : 'pedidos'}
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 bg-[#1F361D] text-white text-xs font-semibold shrink-0">
+                      {prod.quantity} un
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Filtros */}
         <div className="flex flex-col md:flex-row gap-3">
           <form
@@ -219,28 +465,50 @@ function OrdersManagementContent() {
             </button>
           </form>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="organo-input md:w-56 text-xs"
-          >
-            <option value="all">Todos os status</option>
-            {ORDER_STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          {activeTab === 'active' ? (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="organo-input md:w-56 text-xs"
+            >
+              <option value="all">Todos em andamento</option>
+              {ACTIVE_STATUS_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select
+              value={deliveredPeriod}
+              onChange={(e) => setDeliveredPeriod(e.target.value as DeliveredPeriod)}
+              className="organo-input md:w-56 text-xs"
+            >
+              <option value="all">Todo o período</option>
+              <option value="today">Hoje</option>
+              <option value="7d">Últimos 7 dias</option>
+              <option value="this_month">Este mês</option>
+              <option value="last_month">Mês anterior</option>
+            </select>
+          )}
         </div>
 
         {loading ? (
           <div className="bg-white border border-[#E5E5E5] p-16 flex justify-center">
             <div className="w-7 h-7 border-2 border-[#1F361D] border-t-transparent rounded-full animate-spin" />
           </div>
-        ) : orders.length === 0 ? (
+        ) : visibleOrders.length === 0 ? (
           <div className="bg-white border border-[#E5E5E5] p-12 text-center space-y-2">
-            <ShoppingBag className="w-10 h-10 text-[#BDBDBD] mx-auto" />
-            <p className="text-sm font-medium text-[#1A1A1A]">Nenhum pedido encontrado</p>
+            {activeTab === 'delivered' ? (
+              <PackageCheck className="w-10 h-10 text-[#BDBDBD] mx-auto" />
+            ) : (
+              <ShoppingBag className="w-10 h-10 text-[#BDBDBD] mx-auto" />
+            )}
+            <p className="text-sm font-medium text-[#1A1A1A]">
+              {activeTab === 'delivered'
+                ? 'Nenhum pedido entregue encontrado neste filtro'
+                : 'Nenhum pedido em andamento encontrado'}
+            </p>
           </div>
         ) : (
           <div className="space-y-4">
@@ -348,6 +616,18 @@ function OrdersManagementContent() {
                         </option>
                       ))}
                     </select>
+
+                    {order.status !== 'delivered' && order.status !== 'cancelled' && (
+                      <button
+                        type="button"
+                        disabled={updatingId === order.id}
+                        onClick={() => handleStatusChange(order, 'delivered')}
+                        className="px-3 py-1.5 text-xs border border-[#1F361D]/40 bg-[#1F361D]/5 text-[#1F361D] hover:bg-[#1F361D] hover:text-white transition-colors inline-flex items-center gap-1.5 font-medium"
+                      >
+                        <Lock className="w-3 h-3" />
+                        <span>Marcar Entregue</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -686,6 +966,94 @@ function OrdersManagementContent() {
                 Fechar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL DE SENHA DA LOGÍSTICA PARA CONFIRMAR ENTREGA */}
+      {deliveryModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E5E5E5] w-full max-w-md shadow-xl">
+            <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[#1F361D]" />
+                <h2 className="text-base font-semibold text-[#1A1A1A]">
+                  {deliveryModal.targetStatus === 'delivered'
+                    ? 'Confirmar Entrega do Pedido'
+                    : 'Alterar Status de Pedido Entregue'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeliveryModal(null)}
+                className="p-1 text-[#767676] hover:text-[#1A1A1A]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmDeliveryPassword} className="p-6 space-y-4">
+              <div className="bg-[#FAF9F6] border border-[#E5E5E5] p-3.5 text-xs space-y-1">
+                <p className="font-semibold text-[#1A1A1A]">
+                  Pedido #{deliveryModal.order.order_number}
+                </p>
+                <p className="text-[#555555]">
+                  Cliente: <strong>{deliveryModal.order.customer_name}</strong>
+                </p>
+                <p className="text-[#767676]">
+                  {deliveryModal.targetStatus === 'delivered'
+                    ? 'Após confirmar, este pedido será movido automaticamente para a aba Entregues.'
+                    : 'Informe a senha da logística para mover este pedido de volta para Em Andamento.'}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#1A1A1A] mb-1.5">
+                  Senha da Equipe de Logística
+                </label>
+                <div className="relative">
+                  <input
+                    type={showDeliveryPass ? 'text' : 'password'}
+                    autoFocus
+                    value={passwordInput}
+                    onChange={(e) => {
+                      setPasswordInput(e.target.value);
+                      if (passwordError) setPasswordError('');
+                    }}
+                    placeholder="Digite a senha interna..."
+                    className="organo-input pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowDeliveryPass((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#767676] hover:text-[#1A1A1A]"
+                    tabIndex={-1}
+                  >
+                    {showDeliveryPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {passwordError && (
+                  <p className="text-xs text-red-600 mt-1.5 font-medium">{passwordError}</p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeliveryModal(null)}
+                  className="organo-btn-outline px-4 py-2 text-xs uppercase tracking-wider"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="organo-btn-forest px-5 py-2 text-xs uppercase tracking-wider inline-flex items-center gap-1.5"
+                >
+                  <PackageCheck className="w-3.5 h-3.5" />
+                  <span>Confirmar</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
