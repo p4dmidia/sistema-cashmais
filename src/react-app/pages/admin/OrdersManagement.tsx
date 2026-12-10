@@ -42,6 +42,22 @@ const ORDER_STATUS_OPTIONS = [
 
 const ACTIVE_STATUS_FILTER_OPTIONS = ORDER_STATUS_OPTIONS.filter((o) => o.value !== 'delivered');
 
+function getPaymentStatusMeta(status?: string | null): { label: string; badgeClass: string } {
+  switch ((status || '').toLowerCase()) {
+    case 'approved':
+      return { label: 'Aprovado', badgeClass: 'bg-emerald-50 text-emerald-800 border border-emerald-200' };
+    case 'rejected':
+      return { label: 'Recusado', badgeClass: 'bg-red-50 text-red-700 border border-red-200' };
+    case 'cancelled':
+      return { label: 'Cancelado', badgeClass: 'bg-red-50 text-red-700 border border-red-200' };
+    case 'refunded':
+      return { label: 'Reembolsado', badgeClass: 'bg-slate-100 text-slate-700 border border-slate-200' };
+    case 'pending':
+    default:
+      return { label: 'Pendente', badgeClass: 'bg-amber-50 text-amber-800 border border-amber-200' };
+  }
+}
+
 type OrdersTab = 'active' | 'delivered';
 type DeliveredPeriod = 'all' | 'today' | '7d' | 'this_month' | 'last_month';
 
@@ -523,15 +539,16 @@ function OrdersManagementContent() {
                       <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 bg-[#FAF9F6] border border-[#E5E5E5] text-[#4A4A4A]">
                         {order.order_type === 'registration_kit' ? 'Kit Cadastro' : 'E-commerce'}
                       </span>
-                      <span
-                        className={`text-[10px] uppercase tracking-wider px-2 py-0.5 font-medium ${
-                          order.payment_status === 'approved'
-                            ? 'bg-emerald-50 text-emerald-800'
-                            : 'bg-amber-50 text-amber-800'
-                        }`}
-                      >
-                        Pagamento: {order.payment_status}
-                      </span>
+                      {(() => {
+                        const pm = getPaymentStatusMeta(order.payment_status);
+                        return (
+                          <span
+                            className={`text-[10px] uppercase tracking-wider px-2 py-0.5 font-medium ${pm.badgeClass}`}
+                          >
+                            Pagamento: {pm.label}
+                          </span>
+                        );
+                      })()}
                     </div>
                     <p className="text-xs text-[#4A4A4A] mt-1">
                       <strong>{order.customer_name}</strong> ({order.customer_email})
@@ -678,15 +695,16 @@ function OrdersManagementContent() {
                   <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 bg-[#FAF9F6] border border-[#E5E5E5] text-[#4A4A4A]">
                     {selectedOrder.order_type === 'registration_kit' ? 'Kit Cadastro' : 'E-commerce'}
                   </span>
-                  <span
-                    className={`text-[10px] uppercase tracking-wider px-2 py-0.5 font-medium ${
-                      selectedOrder.payment_status === 'approved'
-                        ? 'bg-emerald-50 text-emerald-800'
-                        : 'bg-amber-50 text-amber-800'
-                    }`}
-                  >
-                    Pagamento: {selectedOrder.payment_status}
-                  </span>
+                  {(() => {
+                    const pm = getPaymentStatusMeta(selectedOrder.payment_status);
+                    return (
+                      <span
+                        className={`text-[10px] uppercase tracking-wider px-2 py-0.5 font-medium ${pm.badgeClass}`}
+                      >
+                        Pagamento: {pm.label}
+                      </span>
+                    );
+                  })()}
                 </div>
                 <p className="text-xs text-[#767676] mt-0.5">
                   Realizado em {new Date(selectedOrder.created_at).toLocaleString('pt-BR')}

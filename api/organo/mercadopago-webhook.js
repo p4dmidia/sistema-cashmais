@@ -32,9 +32,45 @@ export default async function handler(req, res) {
           ? 'rejected'
           : payment.status === 'cancelled'
             ? 'cancelled'
-            : payment.status === 'refunded'
+            : payment.status === 'refunded' || payment.status === 'charged_back'
               ? 'refunded'
               : 'pending';
+
+    const currentRes = await fetch(
+      `${supabaseUrl}/rest/v1/organo_orders?order_number=eq.${encodeURIComponent(orderNumber)}&select=id,status,payment_status,payment_external_id,commissions_processed&limit=1`,
+      {
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+      }
+    );
+    const currentRows = await currentRes.json().catch(() => []);
+    const currentOrder = Array.isArray(currentRows) ? currentRows[0] : null;
+    if (!currentOrder) {
+      return res.status(200).json({ ok: true, ignored: 'order_not_found' });
+    }
+
+    const alreadyPaid =
+      currentOrder.payment_status === 'approved' ||
+      currentOrder.commissions_processed === true ||
+      ['paid', 'preparing', 'shipped', 'delivered'].includes(String(currentOrder.status || ''));
+
+    if (alreadyPaid && mappedPaymentStatus !== 'approved') {
+      const isExactRefund =
+        mappedPaymentStatus === 'refunded' &&
+        currentOrder.payment_external_id &&
+        String(currentOrder.payment_external_id) === String(payment.id);
+
+      if (!isExactRefund) {
+        return res.status(200).json({
+          ok: true,
+          ignored: 'already_approved',
+          order_number: orderNumber,
+          incoming_status: mappedPaymentStatus,
+        });
+      }
+    }
 
     const updatePayload = {
       payment_external_id: String(payment.id),
@@ -44,12 +80,14 @@ export default async function handler(req, res) {
     };
 
     if (mappedPaymentStatus === 'approved') {
-      updatePayload.status = 'paid';
+      if (!['preparing', 'shipped', 'delivered'].includes(String(currentOrder.status || ''))) {
+        updatePayload.status = 'paid';
+      }
       updatePayload.paid_at = new Date().toISOString();
     }
 
     const patchRes = await fetch(
-      `${supabaseUrl}/rest/v1/organo_orders?order_number=eq.${encodeURIComponent(orderNumber)}&select=id`,
+      `${supabaseUrl}/rest/v1/organo_orders?id=eq.${currentOrder.id}&select=id,commissions_processed`,
       {
         method: 'PATCH',
         headers: {
@@ -63,7 +101,12 @@ export default async function handler(req, res) {
     );
 
     const updatedOrders = await patchRes.json().catch(() => []);
-    if (mappedPaymentStatus === 'approved' && Array.isArray(updatedOrders) && updatedOrders[0]?.id) {
+    if (
+      mappedPaymentStatus === 'approved' &&
+      Array.isArray(updatedOrders) &&
+      updatedOrders[0]?.id &&
+      !updatedOrders[0]?.commissions_processed
+    ) {
       await fetch(`${supabaseUrl}/rest/v1/rpc/organo_process_paid_order`, {
         method: 'POST',
         headers: {
