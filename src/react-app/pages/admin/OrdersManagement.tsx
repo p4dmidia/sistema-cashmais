@@ -17,6 +17,7 @@ import {
   PackageCheck,
   Lock,
   BarChart3,
+  XCircle,
 } from 'lucide-react';
 import AdminLayout from '@/react-app/components/AdminLayout';
 import WithAdminAuth from './withAdminAuth';
@@ -40,7 +41,17 @@ const ORDER_STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Cancelado' },
 ];
 
-const ACTIVE_STATUS_FILTER_OPTIONS = ORDER_STATUS_OPTIONS.filter((o) => o.value !== 'delivered');
+const ACTIVE_STATUS_FILTER_OPTIONS = ORDER_STATUS_OPTIONS.filter(
+  (o) => o.value !== 'delivered' && o.value !== 'cancelled'
+);
+
+function isOrderCancelled(o: OrganoOrder): boolean {
+  if (o.payment_status === 'approved') return false;
+  return (
+    o.status === 'cancelled' ||
+    ['cancelled', 'rejected', 'refunded'].includes(String(o.payment_status || '').toLowerCase())
+  );
+}
 
 function getPaymentStatusMeta(status?: string | null): { label: string; badgeClass: string } {
   switch ((status || '').toLowerCase()) {
@@ -58,7 +69,7 @@ function getPaymentStatusMeta(status?: string | null): { label: string; badgeCla
   }
 }
 
-type OrdersTab = 'active' | 'delivered';
+type OrdersTab = 'active' | 'delivered' | 'cancelled';
 type DeliveredPeriod = 'all' | 'today' | '7d' | 'this_month' | 'last_month';
 
 function extractShortProductName(rawName: string): string {
@@ -149,12 +160,17 @@ function OrdersManagementContent() {
   };
 
   const activeOrders = useMemo(
-    () => allOrders.filter((o) => o.status !== 'delivered'),
+    () => allOrders.filter((o) => o.status !== 'delivered' && !isOrderCancelled(o)),
     [allOrders]
   );
 
   const deliveredOrdersAll = useMemo(
     () => allOrders.filter((o) => o.status === 'delivered'),
+    [allOrders]
+  );
+
+  const cancelledOrdersAll = useMemo(
+    () => allOrders.filter((o) => isOrderCancelled(o)),
     [allOrders]
   );
 
@@ -178,9 +194,10 @@ function OrdersManagementContent() {
 
   const visibleOrders = useMemo(() => {
     if (activeTab === 'delivered') return deliveredOrdersFiltered;
+    if (activeTab === 'cancelled') return cancelledOrdersAll;
     if (statusFilter === 'all') return activeOrders;
     return activeOrders.filter((o) => o.status === statusFilter);
-  }, [activeTab, activeOrders, statusFilter, deliveredOrdersFiltered]);
+  }, [activeTab, activeOrders, cancelledOrdersAll, statusFilter, deliveredOrdersFiltered]);
 
   // Agrupamento de produtos entregues (soma quantidade por produto)
   const deliveredProductSummary = useMemo(() => {
@@ -260,7 +277,13 @@ function OrdersManagementContent() {
     }
   };
 
-  const handleConfirmPayment = async (order: OrganoOrder) => {
+  const handleConfirmPayment = async (order: OrganoOrder, confirmReopen = false) => {
+    if (confirmReopen) {
+      const ok = window.confirm(
+        `O pedido #${order.order_number} consta como ${getPaymentStatusMeta(order.payment_status).label.toUpperCase()}.\n\nConfirma que o cliente pagou e deseja aprovar manualmente e baixar o estoque?`
+      );
+      if (!ok) return;
+    }
     setUpdatingId(order.id);
     try {
       await updateAdminOrganoOrder({
@@ -272,6 +295,27 @@ function OrdersManagementContent() {
       await loadOrders();
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao confirmar pagamento.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleCancelOrder = async (order: OrganoOrder) => {
+    const ok = window.confirm(
+      `Cancelar o pedido #${order.order_number} de ${order.customer_name}?`
+    );
+    if (!ok) return;
+    setUpdatingId(order.id);
+    try {
+      await updateAdminOrganoOrder({
+        orderId: order.id,
+        status: 'cancelled',
+        paymentStatus: order.payment_status === 'approved' ? undefined : 'cancelled',
+      });
+      toast.success(`Pedido #${order.order_number} cancelado.`);
+      await loadOrders();
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao cancelar pedido.');
     } finally {
       setUpdatingId(null);
     }
@@ -369,8 +413,8 @@ function OrdersManagementContent() {
           </button>
         </div>
 
-        {/* Abas: Em Andamento x Entregues */}
-        <div className="flex items-center gap-2 border-b border-[#E5E5E5]">
+        {/* Abas: Em Andamento x Entregues x Cancelados */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#E5E5E5]">
           <button
             type="button"
             onClick={() => setActiveTab('active')}
@@ -400,6 +444,22 @@ function OrdersManagementContent() {
             <span>Entregues</span>
             <span className="px-2 py-0.5 text-[11px] bg-[#1F361D]/10 text-[#1F361D]">
               {deliveredOrdersAll.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('cancelled')}
+            className={`px-4 py-3 text-xs font-semibold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-2 ${
+              activeTab === 'cancelled'
+                ? 'border-[#1F361D] text-[#1F361D]'
+                : 'border-transparent text-[#767676] hover:text-[#1A1A1A]'
+            }`}
+          >
+            <XCircle className="w-4 h-4" />
+            <span>Cancelados</span>
+            <span className="px-2 py-0.5 text-[11px] bg-red-50 border border-red-200 text-red-700">
+              {cancelledOrdersAll.length}
             </span>
           </button>
         </div>
@@ -494,7 +554,7 @@ function OrdersManagementContent() {
                 </option>
               ))}
             </select>
-          ) : (
+          ) : activeTab === 'delivered' ? (
             <select
               value={deliveredPeriod}
               onChange={(e) => setDeliveredPeriod(e.target.value as DeliveredPeriod)}
@@ -506,7 +566,7 @@ function OrdersManagementContent() {
               <option value="this_month">Este mês</option>
               <option value="last_month">Mês anterior</option>
             </select>
-          )}
+          ) : null}
         </div>
 
         {loading ? (
@@ -517,13 +577,17 @@ function OrdersManagementContent() {
           <div className="bg-white border border-[#E5E5E5] p-12 text-center space-y-2">
             {activeTab === 'delivered' ? (
               <PackageCheck className="w-10 h-10 text-[#BDBDBD] mx-auto" />
+            ) : activeTab === 'cancelled' ? (
+              <XCircle className="w-10 h-10 text-[#BDBDBD] mx-auto" />
             ) : (
               <ShoppingBag className="w-10 h-10 text-[#BDBDBD] mx-auto" />
             )}
             <p className="text-sm font-medium text-[#1A1A1A]">
               {activeTab === 'delivered'
                 ? 'Nenhum pedido entregue encontrado neste filtro'
-                : 'Nenhum pedido em andamento encontrado'}
+                : activeTab === 'cancelled'
+                  ? 'Nenhum pedido cancelado ou recusado'
+                  : 'Nenhum pedido em andamento encontrado'}
             </p>
           </div>
         ) : (
@@ -608,65 +672,97 @@ function OrdersManagementContent() {
 
                 {/* Ações Admin */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {order.payment_status !== 'approved' && (
+                  {isOrderCancelled(order) ? (
+                    <>
+                      <p className="text-xs text-[#767676] italic">
+                        Pedido cancelado/expirado — estoque não descontado e entrega bloqueada.
+                      </p>
                       <button
                         type="button"
                         disabled={updatingId === order.id}
-                        onClick={() => handleConfirmPayment(order)}
-                        className="organo-btn-forest px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+                        onClick={() => handleConfirmPayment(order, true)}
+                        className="px-3 py-1.5 text-[11px] border border-[#E5E5E5] text-[#555555] hover:border-[#1F361D] hover:text-[#1F361D] transition-colors"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Confirmar Pagamento</span>
+                        Reabrir e Confirmar Pagamento Manual
                       </button>
-                    )}
+                    </>
+                  ) : order.payment_status !== 'approved' ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={updatingId === order.id}
+                          onClick={() => handleConfirmPayment(order)}
+                          className="organo-btn-forest px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Confirmar Pagamento</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={updatingId === order.id}
+                          onClick={() => handleCancelOrder(order)}
+                          className="px-3 py-2 text-xs border border-red-200 text-red-700 hover:bg-red-50 transition-colors inline-flex items-center gap-1"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Cancelar</span>
+                        </button>
+                      </div>
+                      <span className="text-[11px] text-[#767676]">
+                        Aguardando pagamento para liberar separação e entrega
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={order.status}
+                          disabled={updatingId === order.id}
+                          onChange={(e) => handleStatusChange(order, e.target.value)}
+                          className="organo-input w-auto py-1.5 text-xs"
+                        >
+                          {ORDER_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
 
-                    <select
-                      value={order.status}
-                      disabled={updatingId === order.id}
-                      onChange={(e) => handleStatusChange(order, e.target.value)}
-                      className="organo-input w-auto py-1.5 text-xs"
-                    >
-                      {ORDER_STATUS_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                        {order.status !== 'delivered' && (
+                          <button
+                            type="button"
+                            disabled={updatingId === order.id}
+                            onClick={() => handleStatusChange(order, 'delivered')}
+                            className="px-3 py-1.5 text-xs border border-[#1F361D]/40 bg-[#1F361D]/5 text-[#1F361D] hover:bg-[#1F361D] hover:text-white transition-colors inline-flex items-center gap-1.5 font-medium"
+                          >
+                            <Lock className="w-3 h-3" />
+                            <span>Marcar Entregue</span>
+                          </button>
+                        )}
+                      </div>
 
-                    {order.status !== 'delivered' && order.status !== 'cancelled' && (
-                      <button
-                        type="button"
-                        disabled={updatingId === order.id}
-                        onClick={() => handleStatusChange(order, 'delivered')}
-                        className="px-3 py-1.5 text-xs border border-[#1F361D]/40 bg-[#1F361D]/5 text-[#1F361D] hover:bg-[#1F361D] hover:text-white transition-colors inline-flex items-center gap-1.5 font-medium"
-                      >
-                        <Lock className="w-3 h-3" />
-                        <span>Marcar Entregue</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Truck className="w-4 h-4 text-[#767676]" />
-                    <input
-                      type="text"
-                      value={trackingDrafts[order.id] ?? order.tracking_code ?? ''}
-                      onChange={(e) =>
-                        setTrackingDrafts((p) => ({ ...p, [order.id]: e.target.value }))
-                      }
-                      placeholder="Código de rastreio"
-                      className="organo-input w-44 py-1.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={updatingId === order.id}
-                      onClick={() => handleSaveTracking(order)}
-                      className="organo-btn-outline px-3 py-1.5 text-xs"
-                    >
-                      Salvar
-                    </button>
-                  </div>
+                      <div className="flex items-center gap-2">
+                        <Truck className="w-4 h-4 text-[#767676]" />
+                        <input
+                          type="text"
+                          value={trackingDrafts[order.id] ?? order.tracking_code ?? ''}
+                          onChange={(e) =>
+                            setTrackingDrafts((p) => ({ ...p, [order.id]: e.target.value }))
+                          }
+                          placeholder="Código de rastreio"
+                          className="organo-input w-44 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={updatingId === order.id}
+                          onClick={() => handleSaveTracking(order)}
+                          className="organo-btn-outline px-3 py-1.5 text-xs"
+                        >
+                          Salvar
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             ))}

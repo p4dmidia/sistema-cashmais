@@ -531,6 +531,11 @@ app.all('/api/organo/mercadopago-webhook', async (c) => {
         updatePayload.status = 'paid';
       }
       updatePayload.paid_at = new Date().toISOString();
+    } else if (mappedPaymentStatus === 'cancelled' || mappedPaymentStatus === 'rejected' || mappedPaymentStatus === 'refunded') {
+      // Sincroniza status do pedido para cancelled (evita ficar como "Aguardando Pagamento" com "Pagamento: Cancelado")
+      if (!['preparing', 'shipped', 'delivered'].includes(String(currentOrder.status || ''))) {
+        updatePayload.status = 'cancelled';
+      }
     }
 
     const patchRes = await fetch(
@@ -562,6 +567,16 @@ app.all('/api/organo/mercadopago-webhook', async (c) => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ p_order_id: updatedOrders[0].id }),
+      });
+    } else if (mappedPaymentStatus === 'cancelled' || mappedPaymentStatus === 'rejected' || mappedPaymentStatus === 'refunded') {
+      await fetch(`${supabaseUrl}/rest/v1/rpc/organo_sync_order_cancellation_stock`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ p_order_id: currentOrder.id }),
       });
     }
 

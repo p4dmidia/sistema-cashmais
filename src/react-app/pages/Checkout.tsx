@@ -8,10 +8,14 @@ import {
   QrCode,
   ExternalLink,
   ShieldCheck,
+  AlertTriangle,
+  UserCheck,
+  X,
 } from 'lucide-react';
 import StoreLayout from '@/react-app/components/StoreLayout';
 import OrganoPixPaymentBox, { type OrganoPixData } from '@/react-app/components/OrganoPixPaymentBox';
 import { useAuth } from '@/react-app/hooks/useAuth';
+import { supabase } from '@/react-app/lib/supabase';
 import {
   type OrganoCart,
   fetchOrganoCart,
@@ -64,7 +68,54 @@ export default function Checkout() {
     pixData?: OrganoPixData | null;
     mpInitPoint?: string | null;
     mpMessage?: string | null;
+    isKitOrder?: boolean;
   } | null>(null);
+
+  // Trava inteligente de Kit de Adesão pendente ou Participante já ativo no Checkout
+  const [pendingKitModal, setPendingKitModal] = useState<{
+    first_name?: string;
+    order_id: number;
+    order_number: string;
+    total_amount: number;
+    subtotal?: number;
+    shipping_cost?: number;
+    shipping_method?: string;
+  } | null>(null);
+  const [confirmRetailOnly, setConfirmRetailOnly] = useState(false);
+  const [activeAffiliateModal, setActiveAffiliateModal] = useState<{ first_name?: string } | null>(null);
+  const [resumingKitPayment, setResumingKitPayment] = useState(false);
+  const [topPendingBanner, setTopPendingBanner] = useState<{
+    order_number: string;
+    total_amount: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (user) {
+      setTopPendingBanner(null);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem('organo_pending_reg');
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved?.cpf && !saved?.email) return;
+      supabase
+        .rpc('organo_check_checkout_identity', {
+          p_cpf: saved.cpf || null,
+          p_email: saved.email || null,
+        })
+        .then(({ data }) => {
+          if ((data as any)?.status === 'pending_registration') {
+            setTopPendingBanner({
+              order_number: (data as any).order_number,
+              total_amount: Number((data as any).total_amount || 0),
+            });
+          } else {
+            localStorage.removeItem('organo_pending_reg');
+          }
+        });
+    } catch {}
+  }, [user]);
 
   useEffect(() => {
     fetchOrganoCart()
@@ -145,23 +196,7 @@ export default function Checkout() {
 
   const totalAmount = (cart?.subtotal || 0) + shippingCost;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !email.trim()) {
-      toast.error('Preencha nome e e-mail.');
-      return;
-    }
-    if (deliveryMode === 'delivery') {
-      if (!cep.trim() || !street.trim() || !number.trim() || !city.trim()) {
-        toast.error('Preencha o endereço completo de entrega.');
-        return;
-      }
-      if (!selectedShipping) {
-        toast.error('Informe seu CEP e selecione uma opção de frete (ou escolha Retirar na Loja).');
-        return;
-      }
-    }
-
+  const executeRetailOrderCreation = async () => {
     setSubmitting(true);
     try {
       const order = await createOrganoOrder({
@@ -254,6 +289,133 @@ export default function Checkout() {
     }
   };
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !email.trim()) {
+      toast.error('Preencha nome e e-mail.');
+      return;
+    }
+    if (deliveryMode === 'delivery') {
+      if (!cep.trim() || !street.trim() || !number.trim() || !city.trim()) {
+        toast.error('Preencha o endereço completo de entrega.');
+        return;
+      }
+      if (!selectedShipping) {
+        toast.error('Informe seu CEP e selecione uma opção de frete (ou escolha Retirar na Loja).');
+        return;
+      }
+    }
+
+    // Se visitante não logado, verifica antes se já iniciou o Kit R$ 200 (ou se já é afiliado ativo)
+    if (!user) {
+      setSubmitting(true);
+      try {
+        const { data: identity } = await supabase.rpc('organo_check_checkout_identity', {
+          p_cpf: cpf.trim() || null,
+          p_email: email.trim() || null,
+        });
+
+        if ((identity as any)?.status === 'pending_registration') {
+          setConfirmRetailOnly(false);
+          setPendingKitModal(identity as any);
+          setSubmitting(false);
+          return;
+        }
+
+        if ((identity as any)?.status === 'active_affiliate') {
+          setActiveAffiliateModal({ first_name: (identity as any).first_name });
+          setSubmitting(false);
+          return;
+        }
+      } catch {
+        // se falhar a checagem auxiliar, segue fluxo normal do checkout
+      } finally {
+        setSubmitting(false);
+      }
+    }
+
+    await executeRetailOrderCreation();
+  };
+
+  const handlePayPendingKitNow = async () => {
+    if (!pendingKitModal) return;
+    setResumingKitPayment(true);
+    try {
+      const mpRes = await fetch('/api/organo/mercadopago', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          order_id: pendingKitModal.order_id,
+          order_number: pendingKitModal.order_number,
+          total_amount: pendingKitModal.total_amount,
+          customer_email: email.trim(),
+          customer_name: name.trim(),
+          customer_cpf: cpf.trim(),
+          payment_method: paymentMethod,
+          origin: window.location.origin,
+          retry_nonce: String(Date.now()),
+        }),
+      });
+      const mpData = await mpRes.json().catch(() => ({}));
+      if (!mpRes.ok) {
+        toast.error(mpData?.error || 'Não foi possível gerar o pagamento do Kit agora.');
+        return;
+      }
+
+      if (paymentMethod === 'credit_card' && (mpData.init_point || mpData.sandbox_init_point)) {
+        window.location.href = mpData.init_point || mpData.sandbox_init_point;
+        return;
+      }
+
+      if (mpData.qr_code) {
+        setCreatedOrder({
+          id: pendingKitModal.order_id,
+          order_number: pendingKitModal.order_number,
+          total_amount: Number(pendingKitModal.total_amount),
+          payment_method: 'pix',
+          pixData: {
+            paymentId: mpData.payment_id,
+            qrCode: mpData.qr_code,
+            qrCodeBase64: mpData.qr_code_base64 || null,
+            ticketUrl: mpData.ticket_url || null,
+            expiresAt: mpData.expires_at || null,
+          },
+          isKitOrder: true,
+        });
+        setPendingKitModal(null);
+        toast.success('Novo QR Code PIX do seu Kit de Cadastro gerado!');
+      } else {
+        toast.error('Não foi possível gerar o QR Code. Tente pelo botão de alterar o Kit.');
+      }
+    } catch {
+      toast.error('Erro de conexão ao gerar pagamento do Kit.');
+    } finally {
+      setResumingKitPayment(false);
+    }
+  };
+
+  const handleConfirmRetailOnlyOrder = async () => {
+    if (!confirmRetailOnly) {
+      toast.error('Confirme que entendeu que esta compra não ativa sua conta na rede.');
+      return;
+    }
+    setPendingKitModal(null);
+    setSubmitting(true);
+    try {
+      await supabase.rpc('organo_cancel_pending_registration', {
+        p_cpf: cpf.trim() || null,
+        p_email: email.trim() || null,
+      });
+      try {
+        localStorage.removeItem('organo_pending_reg');
+      } catch {}
+    } catch {
+      // prossegue com pedido avulso mesmo assim
+    }
+    setTopPendingBanner(null);
+    await executeRetailOrderCreation();
+  };
+
   if (loading) {
     return (
       <StoreLayout>
@@ -286,9 +448,16 @@ export default function Checkout() {
               pix={createdOrder.pixData}
               orderNumber={createdOrder.order_number}
               amount={createdOrder.total_amount}
-              redirectTo={user ? '/meus-pedidos' : '/login'}
-              redirectLabel={user ? 'seus pedidos' : 'tela de login'}
+              redirectTo={createdOrder.isKitOrder ? '/login' : user ? '/meus-pedidos' : '/login'}
+              redirectLabel={createdOrder.isKitOrder ? 'tela de login' : user ? 'seus pedidos' : 'tela de login'}
               redirectSeconds={3}
+              onPaid={() => {
+                if (createdOrder.isKitOrder) {
+                  try {
+                    localStorage.removeItem('organo_pending_reg');
+                  } catch {}
+                }
+              }}
             />
           ) : createdOrder.mpInitPoint ? (
             <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] space-y-4">
@@ -342,6 +511,28 @@ export default function Checkout() {
         <h1 className="text-2xl sm:text-3xl font-medium text-[#1A1A1A] text-center mb-10">
           Finalizar Compra
         </h1>
+
+        {topPendingBanner && !user && (
+          <div className="mb-8 border border-amber-300 bg-amber-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 text-xs text-amber-950">
+              <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-semibold text-sm">
+                  Você tem um Kit de Cadastro aguardando pagamento (#{topPendingBanner.order_number})
+                </p>
+                <p className="text-amber-900">
+                  Este checkout é para <strong>compras avulsas na loja</strong> e não ativa seu acesso ao sistema de participantes. Para concluir sua adesão ({formatBRL(topPendingBanner.total_amount)}), finalize seu Kit.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/cadastro"
+              className="organo-btn-forest px-4 py-2.5 text-xs uppercase tracking-wider shrink-0 text-center"
+            >
+              Finalizar meu Kit R$ 200
+            </Link>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-10 items-start">
           {/* Formulário Esquerda */}
@@ -629,6 +820,16 @@ export default function Checkout() {
               </div>
             </div>
 
+            {!user && (
+              <div className="p-3 bg-white border border-[#E5E5E5] text-[11px] text-[#555555] leading-relaxed">
+                Compra avulsa no varejo (sem vínculo na rede). Quer se tornar participante?{' '}
+                <Link to="/cadastro" className="text-[#1F361D] font-semibold underline">
+                  Faça sua adesão no Kit R$ 200
+                </Link>
+                .
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={submitting}
@@ -644,6 +845,146 @@ export default function Checkout() {
           </div>
         </form>
       </div>
+
+      {/* MODAL: DETECÇÃO DE KIT DE ADESÃO PENDENTE */}
+      {pendingKitModal && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E5E5E5] w-full max-w-lg shadow-xl my-auto">
+            <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-amber-800">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <h2 className="text-base font-semibold text-[#1A1A1A]">
+                  Você já iniciou seu Kit de Adesão!
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingKitModal(null)}
+                className="p-1 text-[#767676] hover:text-[#1A1A1A]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 text-xs">
+              <div className="bg-amber-50 border border-amber-200 p-4 space-y-1.5 text-amber-950">
+                <p>
+                  {pendingKitModal.first_name ? (
+                    <>Olá, <strong>{pendingKitModal.first_name}</strong>! </>
+                  ) : null}
+                  Encontramos o pedido do seu <strong>Kit de Adesão</strong> aguardando pagamento:
+                </p>
+                <p className="font-mono font-semibold text-[#1A1A1A]">
+                  #{pendingKitModal.order_number} • {formatBRL(Number(pendingKitModal.total_amount))}
+                </p>
+              </div>
+
+              <p className="text-[#4A4A4A] leading-relaxed">
+                <strong>Atenção:</strong> esta compra avulsa no carrinho da loja{' '}
+                <strong className="text-red-700">NÃO ativa sua conta de participante</strong> nem libera o sistema de indicações e comissões. Para participar, é necessário concluir o pagamento do Kit de Adesão.
+              </p>
+
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={resumingKitPayment}
+                  onClick={handlePayPendingKitNow}
+                  className="w-full h-11 organo-btn-forest text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <QrCode className="w-4 h-4" />
+                  <span>
+                    {resumingKitPayment
+                      ? 'Gerando pagamento...'
+                      : `Pagar Meu Kit de Adesão Agora (${formatBRL(Number(pendingKitModal.total_amount))})`}
+                  </span>
+                </button>
+
+                <Link
+                  to="/cadastro"
+                  className="w-full h-10 organo-btn-outline text-xs uppercase tracking-wider inline-flex items-center justify-center"
+                >
+                  Alterar os 2 produtos ou frete do Kit
+                </Link>
+              </div>
+
+              <div className="border-t border-[#E5E5E5] pt-4 space-y-3">
+                <p className="font-semibold text-[#1A1A1A]">
+                  Quer desistir do cadastro e comprar apenas este pedido avulso para testar?
+                </p>
+                <label className="flex items-start gap-2.5 cursor-pointer text-[#555555]">
+                  <input
+                    type="checkbox"
+                    checked={confirmRetailOnly}
+                    onChange={(e) => setConfirmRetailOnly(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#1F361D]"
+                  />
+                  <span>
+                    Entendo que esta compra avulsa <strong>não ativa</strong> minha participação na rede (poderei me cadastrar como participante depois se desejar).
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  disabled={!confirmRetailOnly || submitting}
+                  onClick={handleConfirmRetailOnlyOrder}
+                  className="w-full py-2.5 px-4 border border-[#D4D4D4] text-xs font-medium text-[#333333] hover:bg-[#FAF9F6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  Continuar apenas com a compra avulsa ({formatBRL(totalAmount)})
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PARTICIPANTE JÁ ATIVO SEM LOGIN */}
+      {activeAffiliateModal && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E5E5E5] w-full max-w-md shadow-xl">
+            <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <UserCheck className="w-5 h-5 text-[#1F361D]" />
+                <h2 className="text-base font-semibold text-[#1A1A1A]">
+                  Você já é Participante Ativo!
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveAffiliateModal(null)}
+                className="p-1 text-[#767676] hover:text-[#1A1A1A]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-xs">
+              <p className="text-[#4A4A4A] leading-relaxed">
+                {activeAffiliateModal.first_name ? (
+                  <>Olá, <strong>{activeAffiliateModal.first_name}</strong>! </>
+                ) : null}
+                Identificamos que você já tem cadastro ativo na Organo Conecta. Faça login antes de comprar para aproveitar o <strong>preço de participante</strong> e contar pontos na sua ativação mensal!
+              </p>
+              <div className="space-y-2.5">
+                <Link
+                  to="/login"
+                  className="w-full h-11 organo-btn-forest text-xs uppercase tracking-wider inline-flex items-center justify-center"
+                >
+                  Fazer Login para Comprar com Desconto
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveAffiliateModal(null);
+                    executeRetailOrderCreation();
+                  }}
+                  className="w-full py-2.5 border border-[#E5E5E5] text-[#555555] hover:bg-[#FAF9F6] text-xs"
+                >
+                  Continuar sem login (preço de varejo)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </StoreLayout>
   );
 }

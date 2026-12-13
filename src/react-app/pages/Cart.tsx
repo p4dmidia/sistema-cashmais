@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import toast from 'react-hot-toast';
-import { Trash2, Plus, Minus, ShoppingBag, ArrowRight, Image as ImageIcon, Sparkles } from 'lucide-react';
+import { Trash2, Plus, Minus, ShoppingBag, ArrowRight, Image as ImageIcon, Sparkles, AlertTriangle } from 'lucide-react';
 import StoreLayout from '@/react-app/components/StoreLayout';
+import { supabase } from '@/react-app/lib/supabase';
 import {
   type OrganoCart,
   fetchOrganoCart,
@@ -15,11 +16,40 @@ export default function Cart() {
   const [cart, setCart] = useState<OrganoCart | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [pendingKitBanner, setPendingKitBanner] = useState<{
+    order_number: string;
+    total_amount: number;
+  } | null>(null);
 
   useEffect(() => {
     fetchOrganoCart()
       .then((c) => {
         setCart(c);
+        if (!c.is_member_pricing) {
+          try {
+            const raw = localStorage.getItem('organo_pending_reg');
+            if (raw) {
+              const saved = JSON.parse(raw);
+              if (saved?.cpf || saved?.email) {
+                supabase
+                  .rpc('organo_check_checkout_identity', {
+                    p_cpf: saved.cpf || null,
+                    p_email: saved.email || null,
+                  })
+                  .then(({ data }) => {
+                    if ((data as any)?.status === 'pending_registration') {
+                      setPendingKitBanner({
+                        order_number: (data as any).order_number,
+                        total_amount: Number((data as any).total_amount || 0),
+                      });
+                    } else {
+                      localStorage.removeItem('organo_pending_reg');
+                    }
+                  });
+              }
+            }
+          } catch {}
+        }
       })
       .catch((err) => toast.error(err?.message || 'Erro ao carregar carrinho.'))
       .finally(() => setLoading(false));
@@ -47,6 +77,30 @@ export default function Cart() {
         <h1 className="text-2xl sm:text-3xl font-medium text-[#1A1A1A] text-center mb-10">
           Carrinho de Compras
         </h1>
+
+        {pendingKitBanner && (
+          <div className="mb-8 border border-amber-300 bg-amber-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 text-xs text-amber-950">
+              <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-semibold text-sm">
+                  Você tem um Kit de Cadastro aguardando pagamento (#{pendingKitBanner.order_number})
+                </p>
+                <p className="text-amber-900">
+                  Comprar produtos avulsos por este carrinho <strong>não ativa</strong> sua conta nem o sistema de comissões. Se você deseja concluir sua adesão ({formatBRL(pendingKitBanner.total_amount)}), finalize seu Kit de Cadastro.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                to="/cadastro"
+                className="organo-btn-forest px-4 py-2.5 text-xs uppercase tracking-wider whitespace-nowrap"
+              >
+                Finalizar Kit de Cadastro
+              </Link>
+            </div>
+          </div>
+        )}
 
         {loading ? (
           <div className="py-20 flex justify-center">

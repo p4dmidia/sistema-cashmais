@@ -346,6 +346,19 @@ export default function Register() {
         }
       } catch {}
 
+      try {
+        localStorage.setItem(
+          'organo_pending_reg',
+          JSON.stringify({
+            order_id: data.order_id,
+            order_number: data.order_number,
+            total_amount: Number(data.total_amount),
+            email: email.trim().toLowerCase(),
+            cpf: cpf.trim(),
+          })
+        );
+      } catch {}
+
       setRegistrationResult({
         order_number: data.order_number,
         referral_code: data.referral_code,
@@ -399,6 +412,11 @@ export default function Register() {
               redirectTo="/login"
               redirectLabel="tela de login"
               redirectSeconds={3}
+              onPaid={() => {
+                try {
+                  localStorage.removeItem('organo_pending_reg');
+                } catch {}
+              }}
             />
           ) : registrationResult.mpInitPoint ? (
             <div className="p-6 bg-[#FAF9F6] border border-[#E5E5E5] space-y-4">

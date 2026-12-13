@@ -198,9 +198,12 @@ function Login() {
             {pixData ? (
               <OrganoPixPaymentBox
                 orderNumber={pendingReg.order_number}
-                totalAmount={pendingReg.total_amount}
-                pixData={pixData}
-                onPaymentApproved={() => {
+                amount={pendingReg.total_amount}
+                pix={pixData}
+                onPaid={() => {
+                  try {
+                    localStorage.removeItem('organo_pending_reg');
+                  } catch {}
                   toast.success('Pagamento aprovado! Agora você já pode entrar no Escritório Virtual.');
                   setPixData(null);
                   setPendingReg(null);
